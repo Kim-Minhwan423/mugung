@@ -145,7 +145,7 @@ def login_yogiyo(driver, yogiyo_id, yogiyo_pw):
         logging.info("로그인 버튼 클릭")
     except TimeoutException:
         logging.warning("로그인 페이지 로딩 Timeout")
-    time.sleep(5)
+    time.sleep(50)
 
 def close_popup_if_exist(driver):
     popup_close_selector = "#portal-root > div > div > div.FullScreenModal__Header-sc-7lyzl-1.eQqjUi > svg"
