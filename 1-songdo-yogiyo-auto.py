@@ -95,7 +95,7 @@ def get_environment_variables():
 def get_chrome_driver(use_profile=False):
     chrome_options = webdriver.ChromeOptions()
     # 필요 시 headless 모드 주석 해제
-    #chrome_options.add_argument("--headless")
+    chrome_options.add_argument("--headless")
 
     # User-Agent 변경
     chrome_options.add_argument(
@@ -145,10 +145,10 @@ def login_yogiyo(driver, yogiyo_id, yogiyo_pw):
         logging.info("로그인 버튼 클릭")
     except TimeoutException:
         logging.warning("로그인 페이지 로딩 Timeout")
-    time.sleep(50)
+    time.sleep(5)
 
 def close_popup_if_exist(driver):
-    popup_close_selector = "#portal-root > div > div > div.FullScreenModal__Header-sc-7lyzl-1.eQqjUi > svg"
+    popup_close_selector = "#portal-root > div > div > div.Popup__Footer-sc-1ogfbzd-3.gXdYKA > button.sc-bczRLJ.RULYM.sc-eCYdqJ.hsiXYt"
     try:
         close_btn = WebDriverWait(driver, 5).until(
             EC.element_to_be_clickable((By.CSS_SELECTOR, popup_close_selector))
