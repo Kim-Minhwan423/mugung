@@ -148,7 +148,7 @@ def login_yogiyo(driver, yogiyo_id, yogiyo_pw):
     time.sleep(5)
 
 def close_popup_if_exist(driver):
-    popup_close_selector = "#portal-root > div > div > div.FullScreenModal__Header-sc-7lyzl-1.eQqjUi > svg"
+    popup_close_selector = "#portal-root > div > div > div.Popup__Footer-sc-1ogfbzd-3.gXdYKA > button.sc-bczRLJ.RULYM.sc-eCYdqJ.hsiXYt"
     try:
         close_btn = WebDriverWait(driver, 5).until(
             EC.element_to_be_clickable((By.CSS_SELECTOR, popup_close_selector))
