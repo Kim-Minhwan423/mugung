@@ -752,7 +752,7 @@ def set_daily_filter(driver, wait):
     
     try:
         # 필터 버튼 클릭
-        filter_button_selector = "#root > div.Frame.medium > div.frame-container > div.frame-body > div > div.FilterContainer-module__LdZF > button.FilterContainer-module__ve-e.FilterContainer-module__uUIp"
+        filter_button_selector = "#root > div.Frame.medium > div.frame-container.lnb-transitioning > div.frame-body > div > div.FilterContainer-module__LdZF > button.FilterContainer-module__ve-e.FilterContainer-module__uUIp"
         wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, filter_button_selector)))
         driver.find_element(By.CSS_SELECTOR, filter_button_selector).click()
         time.sleep(1)
