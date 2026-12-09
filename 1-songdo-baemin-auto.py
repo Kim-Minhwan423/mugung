@@ -668,11 +668,11 @@ def navigate_to_order_history(driver, wait):
     logging.info("주문내역 메뉴 찾는 중...")
 
     order_history_selector = (
-        "#root > div > div.frame-container.lnb-open "
+        "#root > div.Frame.medium > div.frame-container.lnb-open "
         "> div.frame-aside > div > nav "
-        "> div.LNBList-module__DDx5.LNB-module__whjk "
+        "> div.LNBList-module__UEvk.LNB-module__wVTl "
         "> div.Container_c_qx9u_1utdzds5 "
-        "> a:nth-child(18) > button"
+        "> a:nth-child(25) > button"
     )
 
     try:
