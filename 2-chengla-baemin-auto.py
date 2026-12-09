@@ -724,13 +724,13 @@ def set_daily_filter(driver, wait):
     
     try:
         # 필터 버튼 클릭
-        filter_button_selector = "#root > div.Frame.medium > div.frame-container > div.frame-body > div.OrderHistoryPage-module__R0bB > div.FilterContainer-module___Rxt > button.FilterContainer-module__vSPY.FilterContainer-module__vOLM"
+        filter_button_selector = "#root > div.Frame.medium > div.frame-container > div.frame-body > div > div.FilterContainer-module__LdZF > button.FilterContainer-module__ve-e.FilterContainer-module__uUIp"
         wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, filter_button_selector)))
         driver.find_element(By.CSS_SELECTOR, filter_button_selector).click()
         time.sleep(1)
 
         # "일・주" 라벨 클릭
-        daily_filter_xpath = '//label[.//span[text()="일・주"]]'
+        daily_filter_xpath = '//*[@id=":r6o:"]'
         element = wait.until(EC.presence_of_element_located((By.XPATH, daily_filter_xpath)))
         driver.execute_script("arguments[0].scrollIntoView(true);", element)
         time.sleep(0.3)
@@ -738,7 +738,7 @@ def set_daily_filter(driver, wait):
         time.sleep(0.5)
 
         # '적용' 버튼 클릭
-        apply_button_xpath = '//button[.//span[text()="적용"]]'
+        apply_button_xpath = '//*[@id=":r3v:"]/div[3]/button'
         apply_button = wait.until(EC.element_to_be_clickable((By.XPATH, apply_button_xpath)))
         driver.execute_script("arguments[0].scrollIntoView(true);", apply_button)
         time.sleep(0.3)
