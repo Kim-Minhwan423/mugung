@@ -752,11 +752,10 @@ def set_daily_filter(driver, wait):
     
     try:
         # 필터 버튼 클릭
-        filter_button_xpath = '//*[@id="root"]/div[1]/div[2]/div[2]/div/div[1]/button[1]/svg'
-        filter_button = wait.until(EC.element_to_be_clickable((By.XPATH, filter_button_xpath)))
-        driver.execute_script("arguments[0].scrollIntoView(true);", filter_button)
-        time.sleep(0.3)
-        driver.execute_script("arguments[0].click();", filter_button)
+        filter_button_selector = "#root > div.Frame.medium > div.frame-container.lnb-transitioning > div.frame-body > div > div.FilterContainer-module__LdZF > button.FilterContainer-module__ve-e.FilterContainer-module__uUIp > svg"
+        wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, filter_button_selector)))
+        driver.find_element(By.CSS_SELECTOR, filter_button_selector).click()
+        time.sleep(1)
 
         # "일・주" 라벨 클릭
         daily_filter_xpath = '//*[@id=":r6o:"]'
