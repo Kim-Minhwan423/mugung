@@ -705,7 +705,7 @@ def navigate_to_order_history(driver, wait):
         });
     """, order_history_button)
 
-    time.sleep(0.3)
+    time.sleep(300)
 
     try:
         order_history_button.click()
