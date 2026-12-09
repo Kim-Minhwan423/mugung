@@ -490,7 +490,7 @@ def login_and_close_popup(driver, wait, username, password):
         except Exception as e:
             logging.warning(f"팝업 닫기 실패: {e}")
 
-    time.sleep(200)
+    time.sleep(2)
 
     popup_close_selectors_2 = [
         (
