@@ -752,7 +752,7 @@ def set_daily_filter(driver, wait):
     
     try:
         # 필터 버튼 클릭
-        filter_button_xpath = "//*[@id="root"]/div[1]/div[2]/div[2]/div/div[1]/button[1]"
+        filter_button_xpath = '//*[@id="root"]/div[1]/div[2]/div[2]/div/div[1]/button[1]'
         filter_button = wait.until(EC.element_to_be_clickable((By.XPATH, filter_button_xpath)))
         driver.execute_script("arguments[0].scrollIntoView(true);", filter_button)
         time.sleep(0.3)
