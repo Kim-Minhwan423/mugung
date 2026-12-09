@@ -751,11 +751,7 @@ def set_daily_filter(driver, wait):
     logging.info("날짜 필터 설정 시작")
     
     try:
-        # 필터 버튼 클릭
-        filter_button_selector = "#root > div.Frame.medium > div.frame-container.lnb-transitioning > div.frame-body > div > div.FilterContainer-module__LdZF > button.FilterContainer-module__ve-e.FilterContainer-module__uUIp > svg"
-        wait.until(EC.element_to_be_clickable((By.CSS_SELECTOR, filter_button_selector)))
-        driver.find_element(By.CSS_SELECTOR, filter_button_selector).click()
-        time.sleep(1)
+
 
         # "일・주" 라벨 클릭
         daily_filter_xpath = '//*[@id=":r6o:"]'
