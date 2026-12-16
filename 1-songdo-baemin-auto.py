@@ -762,7 +762,61 @@ def set_daily_filter(driver, wait):
         logging.error(f"주문내역 페이지 확인 또는 필터 버튼 클릭 실패: {e}")
         raise    
 
-        time.sleep(300)
+
+        # "일・주" 라디오 버튼 클릭
+        daily_filter_selector = (
+            "div.DefaultDateFilter-module__tCyN "
+            "> fieldset > div > div:nth-child(1)"
+        )
+
+        daily_filter = wait.until(
+            EC.element_to_be_clickable(
+                (By.CSS_SELECTOR, daily_filter_selector)
+            )
+        )
+
+        driver.execute_script(
+            "arguments[0].scrollIntoView({block: 'center'});",
+            daily_filter
+        )
+        time.sleep(0.3)
+
+        driver.execute_script(
+            "arguments[0].click();",
+            daily_filter
+        )
+        time.sleep(0.5)
+
+        logging.info("'일・주' 필터 클릭 완료")
+
+        # '적용' 버튼 클릭
+        apply_button_xpath = '//button[normalize-space(.)="적용"]'
+
+        apply_button = wait.until(
+            EC.element_to_be_clickable(
+                (By.XPATH, apply_button_xpath)
+            )
+        )
+
+        driver.execute_script(
+            "arguments[0].scrollIntoView({block: 'center'});",
+            apply_button
+        )
+        time.sleep(0.3)
+
+        driver.execute_script(
+            "arguments[0].click();",
+            apply_button
+        )
+        time.sleep(0.5)
+
+        logging.info("날짜 필터 '일・주' 적용 완료")
+
+    except Exception as e:
+        logging.warning(
+            f"[set_daily_filter] 날짜 필터 적용 중 오류 발생: {e}"
+        )
+        raise
                 
 def extract_order_summary(driver, wait):
     """
