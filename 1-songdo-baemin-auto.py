@@ -872,34 +872,40 @@ def set_daily_filter(driver, wait):
         raise
 
                 
+
 def extract_order_summary(driver, wait):
     """
-    주문내역 상단의 총 결제금액 텍스트(예: '126,000')를 읽어옵니다.
-    UI 변경에 대비해 여러 CSS 셀렉터를 순차 시도합니다.
+    주문내역 상단의 총 결제금액을 추출합니다.
+    부모 div 구조가 달라져도 TotalSummary 클래스 기준으로 탐색합니다.
     """
 
     selectors = [
-        "#root > div.Frame.medium > div.frame-container.lnb-transitioning > div.frame-body > div > div.TotalSummary-module__aTJq > div > div:nth-child(2) > span.TotalSummary-module__VGm6 > b"
+        "span.TotalSummary-module__VGm6 > b",
+        "[class*='TotalSummary-module'] span[class*='VGm6'] > b",
+        "[class*='TotalSummary-module'] b"
     ]
 
     last_err = None
 
     for css in selectors:
         try:
-            wait.until(
-                EC.presence_of_element_located(
+            elements = wait.until(
+                EC.presence_of_all_elements_located(
                     (By.CSS_SELECTOR, css)
                 )
             )
 
-            text = driver.find_element(
-                By.CSS_SELECTOR,
-                css
-            ).text.strip()
+            for element in elements:
+                if not element.is_displayed():
+                    continue
 
-            if text:
-                logging.info(f"주문 요약 데이터: {text}")
-                return text
+                text = element.text.strip()
+
+                if text and any(char.isdigit() for char in text):
+                    logging.info(
+                        f"주문 요약 데이터 추출 성공: {text}"
+                    )
+                    return text
 
         except Exception as e:
             last_err = e
@@ -908,6 +914,7 @@ def extract_order_summary(driver, wait):
     raise RuntimeError(
         f"주문 요약 영역 탐색 실패. 마지막 오류: {last_err}"
     )
+
 
 
 def extract_sales_details(driver, wait):
