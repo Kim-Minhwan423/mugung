@@ -704,19 +704,23 @@ def navigate_to_order_history(driver, wait):
     # 9. 주문내역 페이지 진입 확인
     # =========================================================
     
-def set_daily_filter(driver, wait):
-    import logging
-    import time
-    from selenium.webdriver.support import expected_conditions as EC
-    from selenium.webdriver.common.by import By
 
+def set_daily_filter(driver, wait):
     logging.info("날짜 필터 설정 시작")
+
     try:
+        # =====================================================
+        # 1. 날짜 필터 버튼 클릭
+        # =====================================================
         filter_button_selector = (
-            "#root > div.Frame.medium > div.frame-container > div.frame-body > div > div.FilterContainer-module__LdZF > button.FilterContainer-module__ve-e.FilterContainer-module__uUIp"
+            "#root > div.Frame.medium > div.frame-container "
+            "> div.frame-body > div "
+            "> div.FilterContainer-module__LdZF "
+            "> button.FilterContainer-module__ve-e."
+            "FilterContainer-module__uUIp"
         )
 
-        filter_button = WebDriverWait(driver, 15).until(
+        filter_button = wait.until(
             EC.element_to_be_clickable(
                 (By.CSS_SELECTOR, filter_button_selector)
             )
@@ -726,46 +730,119 @@ def set_daily_filter(driver, wait):
             "arguments[0].scrollIntoView({block: 'center'});",
             filter_button
         )
-        time.sleep(3)
 
-        driver.execute_script("arguments[0].click();", filter_button)
- 
-        logging.info("주문내역 페이지 진입 확인 및 필터 버튼 클릭 완료")
-
-    except Exception as e:
-        logging.error(f"주문내역 페이지 확인 또는 필터 버튼 클릭 실패: {e}")
-        raise    
-
-        # "일・주" 라벨 클릭
-        daily_filter_xpath = '//input[@name="DateFilterType" and @value="dailyWeekly"]'
-        element = wait.until(
-            EC.presence_of_element_located((By.XPATH, daily_filter_xpath))
+        time.sleep(0.3)
+        driver.execute_script(
+            "arguments[0].click();",
+            filter_button
         )
 
-        # 연결된 label 클릭
-        daily_label = element.find_element(By.XPATH, "./following-sibling::label")
+        logging.info("날짜 필터 버튼 클릭 완료")
 
-        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", daily_label)
+        # =====================================================
+        # 2. '일・주' 라디오 버튼 찾기
+        # 제공된 HTML의 name, value 속성 사용
+        # 동적 ID는 사용하지 않음
+        # =====================================================
+        daily_filter_selector = (
+            'input[type="radio"]'
+            '[name="DateFilterType"]'
+            '[value="dailyWeekly"]'
+        )
+
+        daily_filter = wait.until(
+            EC.presence_of_element_located(
+                (By.CSS_SELECTOR, daily_filter_selector)
+            )
+        )
+
+        logging.info("'일・주' 라디오 버튼 발견")
+
+        # =====================================================
+        # 3. 라디오 버튼과 연결된 label 클릭
+        # =====================================================
+        daily_label = daily_filter.find_element(
+            By.XPATH,
+            "./following-sibling::label"
+        )
+
+        driver.execute_script(
+            "arguments[0].scrollIntoView({block: 'center'});",
+            daily_label
+        )
+
         time.sleep(0.3)
-        driver.execute_script("arguments[0].click();", daily_label)
+
+        driver.execute_script(
+            "arguments[0].click();",
+            daily_label
+        )
+
         time.sleep(0.5)
 
-        # '적용' 버튼 클릭
-        apply_button_xpath = '//button[normalize-space(.)="적용"]'
+        # =====================================================
+        # 4. 실제 선택 여부 확인
+        # =====================================================
+        def is_daily_selected(driver):
+            try:
+                radio = driver.find_element(
+                    By.CSS_SELECTOR,
+                    daily_filter_selector
+                )
+
+                parent = radio.find_element(
+                    By.XPATH,
+                    "./parent::div"
+                )
+
+                return (
+                    radio.is_selected()
+                    or parent.get_attribute("data-checked") == "true"
+                )
+
+            except Exception:
+                return False
+
+        WebDriverWait(driver, 5).until(is_daily_selected)
+
+        logging.info("'일・주' 라디오 버튼 선택 확인 완료")
+
+        # =====================================================
+        # 5. 적용 버튼 클릭
+        # =====================================================
         apply_button = wait.until(
-            EC.element_to_be_clickable((By.XPATH, apply_button_xpath))
+            EC.element_to_be_clickable(
+                (
+                    By.XPATH,
+                    '//button[normalize-space(.)="적용"]'
+                )
+            )
         )
 
-        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", apply_button)
-        time.sleep(0.3)
-        driver.execute_script("arguments[0].click();", apply_button)
+        driver.execute_script(
+            "arguments[0].scrollIntoView({block: 'center'});",
+            apply_button
+        )
 
         time.sleep(0.3)
+
+        driver.execute_script(
+            "arguments[0].click();",
+            apply_button
+        )
+
+        # 필터 적용 후 화면 갱신 대기
+        time.sleep(1)
+
         logging.info("날짜 필터 '일・주' 적용 완료")
 
     except Exception as e:
-        logging.warning(f"[set_daily_filter] 날짜 필터 적용 중 오류 발생: {e}")
+        logging.error(
+            f"[set_daily_filter] 날짜 필터 적용 실패: "
+            f"{type(e).__name__}: {e}"
+        )
         raise
+
                 
                 
 def extract_order_summary(driver, wait):
