@@ -877,7 +877,7 @@ def extract_order_summary(driver, wait):
     주문내역 상단의 총 결제금액 텍스트(예: '126,000')를 읽어옵니다.
     UI 변경에 대비해 여러 CSS 셀렉터를 순차 시도합니다.
     """
-    time.sleep(300)
+
     selectors = [
         "#root > div.Frame.medium > div.frame-container.lnb-transitioning > div.frame-body > div > div.TotalSummary-module__aTJq > div > div:nth-child(2) > span.TotalSummary-module__VGm6 > b"
     ]
@@ -982,13 +982,13 @@ def extract_sales_details(driver, wait):
             # ====================================================
             if order_no > 1:
 
-                toggle_tr = detail_tr - 1
+                toggle_tr = detail_tr + 1
 
                 toggle_xpath = (
                     f'//*[@id="root"]/div[1]/div[3]/div[2]/div/div[4]/div/div/'
                     f'table/tbody/tr[{toggle_tr}]/td[1]/div'
                 )     
-
+                
                 try:
                     toggle_element = wait.until(
                         lambda d: d.find_element(
@@ -1062,7 +1062,7 @@ def extract_sales_details(driver, wait):
                     f'//*[@id="root"]/div[1]/div[3]/div[2]/div/div[4]/div/div/'
                     f'table/tbody/tr[{detail_tr}]/td/div/div/section[1]/div[3]/'
                     f'div[{i}]/span[1]/div/span[1]'
-                )
+                )     
                 
                 # =================================================
                 # 메뉴 수량 XPath
@@ -1071,7 +1071,7 @@ def extract_sales_details(driver, wait):
                     f'//*[@id="root"]/div[1]/div[3]/div[2]/div/div[4]/div/div/'
                     f'table/tbody/tr[{detail_tr}]/td/div/div/section[1]/div[3]/'
                     f'div[{i}]/span[1]/div/span[2]'
-                )
+                )     
 
                 # =================================================
                 # 메뉴명 읽기
