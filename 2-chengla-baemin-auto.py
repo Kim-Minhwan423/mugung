@@ -844,18 +844,17 @@ def set_daily_filter(driver, wait):
         raise
 
                 
-                
+
 
 def extract_order_summary(driver, wait):
     """
-    주문내역 상단의 총 결제금액을 추출합니다.
-    부모 div 구조가 달라져도 TotalSummary 클래스 기준으로 탐색합니다.
+    주문내역 요약 영역에서 두 번째 항목의 금액을 추출합니다.
+    부모 div의 전체 경로가 달라져도 작동하도록 구성합니다.
     """
 
     selectors = [
-        "span.TotalSummary-module__VGm6 > b",
-        "[class*='TotalSummary-module'] span[class*='VGm6'] > b",
-        "[class*='TotalSummary-module'] b"
+        "div[class*='TotalSummary-module'] > div > div:nth-child(2) > span[class*='VGm6'] > b",
+        "div[class*='TotalSummary-module'] > div > div:nth-child(2) b"
     ]
 
     last_err = None
@@ -876,21 +875,17 @@ def extract_order_summary(driver, wait):
 
                 if text and any(char.isdigit() for char in text):
                     logging.info(
-                        f"주문 요약 데이터 추출 성공: {text}"
+                        f"주문 요약 두 번째 항목 추출 성공: {text}"
                     )
                     return text
 
         except Exception as e:
             last_err = e
-            continue
 
     raise RuntimeError(
-        f"주문 요약 영역 탐색 실패. 마지막 오류: {last_err}"
+        f"주문 요약 두 번째 항목 탐색 실패. 마지막 오류: {last_err}"
     )
 
-# ==============================
-# 주문 상세 메뉴/수량 추출
-# ==============================
 def extract_sales_details(driver, wait):
     import re
     import time
@@ -969,7 +964,7 @@ def extract_sales_details(driver, wait):
                     f'//*[@id="root"]/div[1]/div[3]/div[2]/div/div[4]/div/div/'
                     f'table/tbody/tr[{toggle_tr}]/td[1]/div'
                 )     
-
+                
                 try:
                     toggle_element = wait.until(
                         lambda d: d.find_element(
@@ -1043,7 +1038,7 @@ def extract_sales_details(driver, wait):
                     f'//*[@id="root"]/div[1]/div[3]/div[2]/div/div[4]/div/div/'
                     f'table/tbody/tr[{detail_tr}]/td/div/div/section[1]/div[3]/'
                     f'div[{i}]/span[1]/div/span[1]'
-                )
+                )     
                 
                 # =================================================
                 # 메뉴 수량 XPath
@@ -1052,7 +1047,7 @@ def extract_sales_details(driver, wait):
                     f'//*[@id="root"]/div[1]/div[3]/div[2]/div/div[4]/div/div/'
                     f'table/tbody/tr[{detail_tr}]/td/div/div/section[1]/div[3]/'
                     f'div[{i}]/span[1]/div/span[2]'
-                )
+                )     
 
                 # =================================================
                 # 메뉴명 읽기
@@ -1204,130 +1199,6 @@ def extract_sales_details(driver, wait):
             # ====================================================
             # 다음 주문 상세 tr
             # 기존 구조 유지
-
-                # =================================================
-                # 메뉴 수량 읽기
-                # =================================================
-                try:
-                    qty_element = driver.find_element(
-                        By.XPATH,
-                        qty_xpath
-                    )
-
-                    raw_qty = qty_element.text
-
-                except (
-                    NoSuchElementException,
-                    StaleElementReferenceException
-                ):
-                    raw_qty = ""
-
-                qty = extract_qty(raw_qty)
-
-                if qty == 0:
-                    continue
-
-                # =================================================
-                # ★ 기존 메뉴 집계 로직
-                #
-                # 이 부분은 기존과 동일하게 유지
-                # =================================================
-                if item_name in ITEM_TO_CELL:
-
-                    cell = ITEM_TO_CELL[item_name]
-
-                    sales_data[cell] = (
-                        sales_data.get(cell, 0) + qty
-                    )
-
-                    logging.info(
-                        f"[집계] {item_name} → {cell} +{qty}"
-                    )
-
-                # =================================================
-                # ★★★ 추가된 음료 집계 ★★★
-                #
-                # 메뉴의 div[2] 안에 있는
-                # li[1] ~ li[8]을 하나씩 확인
-                #
-                # 예:
-                #
-                # div[2]/li[1]
-                # div[2]/li[2]
-                # ...
-                # div[2]/li[8]
-                #
-                # 각각의 음료명:
-                #
-                # /div/span/div/span[2]/div/span[1]
-                # =================================================
-
-                for li_no in range(1, 9):
-
-                    drink_xpath = (
-                        f'//*[@id="root"]/div[1]/div[3]/div[2]/div/div[4]/div/div/'
-                        f'table/tbody/tr[{detail_tr}]/td/div/div/section[1]/div[3]/'
-                        f'div[{i + 1}]/li[{li_no}]/div/span/div/span[2]/div/span[1]'
-                    )
-
-                    try:
-                        drink_element = driver.find_element(
-                            By.XPATH,
-                            drink_xpath
-                        )
-
-                        raw_drink_name = drink_element.text
-
-                    except (
-                        NoSuchElementException,
-                        StaleElementReferenceException
-                    ):
-                        # 해당 li가 없으면 다음 li 확인
-                        continue
-
-                    if not raw_drink_name:
-                        continue
-
-                    drink_name = normalize_text(
-                        raw_drink_name
-                    )
-
-                    # =================================================
-                    # 스프라이트 / 코카콜라 / 제로콜라만 집계
-                    # =================================================
-                    if drink_name not in drink_names:
-                        continue
-
-                    # =================================================
-                    # 음료도 기존 ITEM_TO_CELL을 그대로 사용
-                    # =================================================
-                    if drink_name in ITEM_TO_CELL:
-
-                        drink_cell = ITEM_TO_CELL[drink_name]
-
-                        # li 하나 = 음료 1개
-                        sales_data[drink_cell] = (
-                            sales_data.get(drink_cell, 0) + 1
-                        )
-
-                        logging.info(
-                            f"[음료 추가집계] "
-                            f"{item_name} → li[{li_no}] → "
-                            f"{drink_name} → "
-                            f"{drink_cell} +1"
-                        )
-
-                    else:
-
-                        logging.warning(
-                            f"[음료 셀 미등록] "
-                            f"{drink_name} "
-                            f"(메뉴: {item_name}, li[{li_no}])"
-                        )
-
-            # ====================================================
-            # 다음 주문 상세 tr
-            # 기존 구조 유지
             # ====================================================
             detail_tr += 2
 
@@ -1335,12 +1206,9 @@ def extract_sales_details(driver, wait):
         # 다음 페이지 버튼
         # ========================================================
         next_button_selector = (
-            '#root > div.Frame.medium > div.frame-container > '
-            'div.frame-body > div > div.Flex_c_qx9u_bbdidai.'
-            'Flex_c_qx9u_bbdidak.Contents-module__D_9P > '
-            'div > div:nth-child(3) > span > button'
+            "#root > div.Frame.medium > div.frame-container.lnb-transitioning > div.frame-body > div > div.Flex_c_qx9u_bbdidai.Flex_c_qx9u_bbdidak.Contents-module__Y5jH > div > div:nth-child(3) > span > button > span > svg"
         )
-
+            
         try:
             # 현재 페이지 첫 주문 내용 저장
             first_row = driver.find_element(
