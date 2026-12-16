@@ -1184,126 +1184,222 @@ def extract_sales_details(driver, wait):
             # ====================================================
             # 다음 주문 상세 tr
             # 기존 구조 유지
+
+                # =================================================
+                # 메뉴 수량 읽기
+                # =================================================
+                try:
+                    qty_element = driver.find_element(
+                        By.XPATH,
+                        qty_xpath
+                    )
+
+                    raw_qty = qty_element.text
+
+                except (
+                    NoSuchElementException,
+                    StaleElementReferenceException
+                ):
+                    raw_qty = ""
+
+                qty = extract_qty(raw_qty)
+
+                if qty == 0:
+                    continue
+
+                # =================================================
+                # ★ 기존 메뉴 집계 로직
+                #
+                # 이 부분은 기존과 동일하게 유지
+                # =================================================
+                if item_name in ITEM_TO_CELL:
+
+                    cell = ITEM_TO_CELL[item_name]
+
+                    sales_data[cell] = (
+                        sales_data.get(cell, 0) + qty
+                    )
+
+                    logging.info(
+                        f"[집계] {item_name} → {cell} +{qty}"
+                    )
+
+                # =================================================
+                # ★★★ 추가된 음료 집계 ★★★
+                #
+                # 메뉴의 div[2] 안에 있는
+                # li[1] ~ li[8]을 하나씩 확인
+                #
+                # 예:
+                #
+                # div[2]/li[1]
+                # div[2]/li[2]
+                # ...
+                # div[2]/li[8]
+                #
+                # 각각의 음료명:
+                #
+                # /div/span/div/span[2]/div/span[1]
+                # =================================================
+
+                for li_no in range(1, 9):
+
+                    drink_xpath = (
+                        f'//*[@id="root"]/div[1]/div[3]/div[2]/div/div[4]/div/div/'
+                        f'table/tbody/tr[{detail_tr}]/td/div/div/section[1]/div[3]/'
+                        f'div[{i + 1}]/li[{li_no}]/div/span/div/span[2]/div/span[1]'
+                    )
+
+                    try:
+                        drink_element = driver.find_element(
+                            By.XPATH,
+                            drink_xpath
+                        )
+
+                        raw_drink_name = drink_element.text
+
+                    except (
+                        NoSuchElementException,
+                        StaleElementReferenceException
+                    ):
+                        # 해당 li가 없으면 다음 li 확인
+                        continue
+
+                    if not raw_drink_name:
+                        continue
+
+                    drink_name = normalize_text(
+                        raw_drink_name
+                    )
+
+                    # =================================================
+                    # 스프라이트 / 코카콜라 / 제로콜라만 집계
+                    # =================================================
+                    if drink_name not in drink_names:
+                        continue
+
+                    # =================================================
+                    # 음료도 기존 ITEM_TO_CELL을 그대로 사용
+                    # =================================================
+                    if drink_name in ITEM_TO_CELL:
+
+                        drink_cell = ITEM_TO_CELL[drink_name]
+
+                        # li 하나 = 음료 1개
+                        sales_data[drink_cell] = (
+                            sales_data.get(drink_cell, 0) + 1
+                        )
+
+                        logging.info(
+                            f"[음료 추가집계] "
+                            f"{item_name} → li[{li_no}] → "
+                            f"{drink_name} → "
+                            f"{drink_cell} +1"
+                        )
+
+                    else:
+
+                        logging.warning(
+                            f"[음료 셀 미등록] "
+                            f"{drink_name} "
+                            f"(메뉴: {item_name}, li[{li_no}])"
+                        )
+
+            # ====================================================
+            # 다음 주문 상세 tr
+            # 기존 구조 유지
             # ====================================================
             detail_tr += 2
-
-
 
         # ========================================================
         # 다음 페이지 버튼
         # ========================================================
         next_button_selector = (
             '#root > div.Frame.medium > div.frame-container > '
-            'div.frame-body > div > '
-            'div.Flex_c_qx9u_bbdidai.Flex_c_qx9u_bbdidak.'
-            'Contents-module__D_9P > div > '
-            'div:nth-child(3) > span > button'
-        )
-
-        # ★ 실제 메뉴 추출 코드와 동일한 테이블 경로
-        table_xpath = (
-            '//*[@id="root"]/div[1]/div[3]/div[2]/'
-            'div/div[4]/div/div/table/tbody'
+            'div.frame-body > div > div.Flex_c_qx9u_bbdidai.'
+            'Flex_c_qx9u_bbdidak.Contents-module__D_9P > '
+            'div > div:nth-child(3) > span > button'
         )
 
         try:
-            logging.info("다음 페이지 버튼 확인 중...")
+            # 현재 페이지 첫 주문 내용 저장
+            first_row = driver.find_element(
+                By.XPATH,
+                '//*[@id="root"]/div[1]/div[3]/div[2]/div/div[4]/div/div/table/tbody/tr[2]'
+            )
 
-            # ----------------------------------------------------
-            # 현재 페이지 테이블 데이터 저장
-            # ----------------------------------------------------
-            old_page_text = WebDriverWait(driver, 10).until(
-                EC.presence_of_element_located(
-                    (By.XPATH, table_xpath)
-                )
-            ).text.strip()
+            old_page_text = first_row.text
 
-            # ----------------------------------------------------
             # 다음 페이지 버튼 찾기
-            # ----------------------------------------------------
-            next_button = WebDriverWait(driver, 10).until(
+            next_button = WebDriverWait(driver, 5).until(
                 EC.presence_of_element_located(
                     (By.CSS_SELECTOR, next_button_selector)
                 )
             )
 
-            # ----------------------------------------------------
             # 마지막 페이지 확인
-            # ----------------------------------------------------
-            button_class = (
-                next_button.get_attribute("class") or ""
-            )
-
+            button_class = next_button.get_attribute("class") or ""
             disabled = (
-                not next_button.is_enabled()
-                or next_button.get_attribute("disabled") is not None
+                next_button.get_attribute("disabled") is not None
                 or next_button.get_attribute("aria-disabled") == "true"
                 or "disabled" in button_class.lower()
             )
 
             if disabled:
-                logging.info(
-                    "마지막 페이지 도달 → 크롤링 종료"
-                )
+                logging.info("마지막 페이지 도달 → 크롤링 종료")
                 break
 
-            # ----------------------------------------------------
-            # 다음 페이지 버튼 클릭
-            # ----------------------------------------------------
+            # 클릭
             driver.execute_script(
                 "arguments[0].scrollIntoView({block: 'center'});",
                 next_button
             )
 
-            time.sleep(0.3)
-
-            next_button.click()
-
-            logging.info("다음 페이지 버튼 클릭 성공")
-
-            # ----------------------------------------------------
-            # 실제 테이블 데이터 변경 대기
-            # ----------------------------------------------------
-            WebDriverWait(driver, 15).until(
-                lambda d: (
-                    bool(d.find_elements(By.XPATH, table_xpath))
-                    and d.find_element(
-                        By.XPATH, table_xpath
-                    ).text.strip() != old_page_text
+            WebDriverWait(driver, 5).until(
+                EC.element_to_be_clickable(
+                    (By.CSS_SELECTOR, next_button_selector)
                 )
             )
 
-            logging.info("다음 페이지 데이터 변경 확인")
+            next_button.click()
 
-            # ----------------------------------------------------
-            # 다음 페이지 주문 행 번호 초기화
-            # ----------------------------------------------------
+            logging.info("다음 페이지 버튼 클릭")
+
+            # 실제 페이지 데이터 변경 대기
+            WebDriverWait(driver, 10).until(
+                lambda d: (
+                    d.find_element(
+                        By.XPATH,
+                        '//*[@id="root"]/div[1]/div[3]/div[2]/div/div[4]/div/div/table/tbody/tr[2]'
+                    ).text != old_page_text
+                )
+            )
+
+            # ★ 다음 페이지에서는 주문 행 번호 초기화
             detail_tr = 2
+
+            # 펼치기 실패 횟수 초기화
             fail_count = 0
 
-            logging.info(
-                "다음 페이지 초기화 완료 → 주문 펼치기 및 메뉴 추출 시작"
-            )
+            logging.info("다음 페이지 로딩 완료 → 주문 추출 재시작")
 
             time.sleep(0.5)
 
         except TimeoutException:
-            logging.error(
-                "다음 페이지 데이터 변경 확인 실패 → 크롤링 종료"
+            logging.warning(
+                "다음 페이지 데이터 변경 없음 → 크롤링 종료"
             )
             break
 
         except Exception as e:
             logging.error(
-                f"다음 페이지 이동 오류: {type(e).__name__}: {e}"
+                f"페이지 이동 중 오류: {type(e).__name__}: {e}"
             )
             break
-
     # ============================================================
     # 최종 결과 반환
     # ============================================================
     return sales_data
-
 ###############################################################################
 # 메인 함수
 ###############################################################################
