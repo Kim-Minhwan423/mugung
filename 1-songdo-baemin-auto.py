@@ -873,16 +873,16 @@ def set_daily_filter(driver, wait):
 
                 
 
+
 def extract_order_summary(driver, wait):
     """
-    주문내역 상단의 총 결제금액을 추출합니다.
-    부모 div 구조가 달라져도 TotalSummary 클래스 기준으로 탐색합니다.
+    주문내역 요약 영역에서 두 번째 항목의 금액을 추출합니다.
+    부모 div의 전체 경로가 달라져도 작동하도록 구성합니다.
     """
 
     selectors = [
-        "span.TotalSummary-module__VGm6 > b",
-        "[class*='TotalSummary-module'] span[class*='VGm6'] > b",
-        "[class*='TotalSummary-module'] b"
+        "div[class*='TotalSummary-module'] > div > div:nth-child(2) > span[class*='VGm6'] > b",
+        "div[class*='TotalSummary-module'] > div > div:nth-child(2) b"
     ]
 
     last_err = None
@@ -903,19 +903,16 @@ def extract_order_summary(driver, wait):
 
                 if text and any(char.isdigit() for char in text):
                     logging.info(
-                        f"주문 요약 데이터 추출 성공: {text}"
+                        f"주문 요약 두 번째 항목 추출 성공: {text}"
                     )
                     return text
 
         except Exception as e:
             last_err = e
-            continue
 
     raise RuntimeError(
-        f"주문 요약 영역 탐색 실패. 마지막 오류: {last_err}"
+        f"주문 요약 두 번째 항목 탐색 실패. 마지막 오류: {last_err}"
     )
-
-
 
 def extract_sales_details(driver, wait):
     import re
