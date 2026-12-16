@@ -943,7 +943,7 @@ def extract_sales_details(driver, wait):
             # ====================================================
             if order_no > 1:
 
-                toggle_tr = detail_tr - 1
+                toggle_tr = detail_tr + 1
 
                 toggle_xpath = (
                     f'//*[@id="root"]/div[1]/div[3]/div[2]/div/div[4]/div/div/'
