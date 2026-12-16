@@ -877,6 +877,7 @@ def extract_order_summary(driver, wait):
     주문내역 상단의 총 결제금액 텍스트(예: '126,000')를 읽어옵니다.
     UI 변경에 대비해 여러 CSS 셀렉터를 순차 시도합니다.
     """
+    time.sleep(300)
     selectors = [
         "#root > div.Frame.medium > div.frame-container.lnb-transitioning > div.frame-body > div > div.TotalSummary-module__aTJq > div > div:nth-child(2) > span.TotalSummary-module__VGm6 > b"
     ]
