@@ -762,32 +762,39 @@ def set_daily_filter(driver, wait):
         logging.error(f"주문내역 페이지 확인 또는 필터 버튼 클릭 실패: {e}")
         raise    
 
-
-        # "일・주" 라디오 버튼 클릭
+        # '일・주' 라디오 버튼 선택
         daily_filter_selector = (
-            "div.DefaultDateFilter-module__tCyN "
-            "> fieldset > div > div:nth-child(1)"
+            'input[type="radio"][name="DateFilterType"][value="dailyWeekly"]'
         )
 
         daily_filter = wait.until(
-            EC.element_to_be_clickable(
+            EC.presence_of_element_located(
                 (By.CSS_SELECTOR, daily_filter_selector)
             )
         )
 
+        # input과 연결된 label 클릭
+        daily_label = daily_filter.find_element(
+            By.XPATH, "./following-sibling::label"
+        )        
+
         driver.execute_script(
             "arguments[0].scrollIntoView({block: 'center'});",
-            daily_filter
+            daily_label
         )
         time.sleep(0.3)
 
         driver.execute_script(
             "arguments[0].click();",
-            daily_filter
+            daily_label
         )
         time.sleep(0.5)
 
-        logging.info("'일・주' 필터 클릭 완료")
+        # 실제 선택 여부 확인
+        if not daily_filter.is_selected():
+            raise Exception("'일・주' 라디오 버튼 선택 실패")
+
+        logging.info("'일・주' 라디오 버튼 선택 확인 완료")
 
         # '적용' 버튼 클릭
         apply_button_xpath = '//button[normalize-space(.)="적용"]'
