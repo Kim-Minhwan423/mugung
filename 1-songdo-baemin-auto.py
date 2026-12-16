@@ -731,18 +731,6 @@ def navigate_to_order_history(driver, wait):
     # =========================================================
     # 9. 주문내역 페이지 진입 확인
     # =========================================================
-    WebDriverWait(driver, 15).until(
-        EC.presence_of_element_located(
-            (
-                By.CSS_SELECTOR,
-                "#root > div.Frame.medium > div.frame-container.lnb-transitioning > div.frame-body > div > div.FilterContainer-module__LdZF > button.FilterContainer-module__ve-e.FilterContainer-module__uUIp"
-            )
-        )
-    )
-
-    logging.info("주문내역 페이지 진입 확인")
-
-    time.sleep(3)
     
 def set_daily_filter(driver, wait):
     import logging
