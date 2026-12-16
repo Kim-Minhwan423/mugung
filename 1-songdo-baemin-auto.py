@@ -754,8 +754,6 @@ def set_daily_filter(driver, wait):
             "arguments[0].scrollIntoView({block: 'center'});",
             filter_button
         )
-        time.sleep(3)
-
         driver.execute_script("arguments[0].click();", filter_button)
  
         logging.info("주문내역 페이지 진입 확인 및 필터 버튼 클릭 완료")
@@ -764,61 +762,7 @@ def set_daily_filter(driver, wait):
         logging.error(f"주문내역 페이지 확인 또는 필터 버튼 클릭 실패: {e}")
         raise    
 
-        # "일・주" 라디오 버튼 찾기
-        daily_filter_xpath = '//input[@name="DateFilterType" and @value="dailyWeekly"]'
-
-        daily_filter = wait.until(
-            EC.presence_of_element_located((By.XPATH, daily_filter_xpath))
-        )
-
-        # 연결된 label 찾기
-        daily_label = daily_filter.find_element(
-            By.XPATH, "./following-sibling::label"
-        )
-
-        driver.execute_script(
-            "arguments[0].scrollIntoView({block: 'center'});",
-            daily_label
-        )
-        time.sleep(0.3)
-
-        # label 클릭
-        driver.execute_script("arguments[0].click();", daily_label)
-        time.sleep(0.5)
-
-        # 실제 선택 여부 확인
-        is_selected = driver.execute_script(
-            "return arguments[0].checked;",
-            daily_filter
-        )
-
-        if not is_selected:
-            raise RuntimeError("'일・주' 라디오 버튼 선택 실패")
-
-        logging.info("'일・주' 라디오 버튼 선택 확인 완료")
-
-        # '적용' 버튼 클릭
-        apply_button_xpath = '//button[normalize-space(.)="적용"]'
-
-        apply_button = wait.until(
-            EC.element_to_be_clickable((By.XPATH, apply_button_xpath))
-        )
-
-        driver.execute_script(
-            "arguments[0].scrollIntoView({block: 'center'});",
-            apply_button
-        )
-        time.sleep(0.3)
-
-        driver.execute_script("arguments[0].click();", apply_button)
-        time.sleep(0.5)
-
-        logging.info("날짜 필터 '일・주' 적용 완료")
-
-    except Exception as e:
-        logging.warning(f"[set_daily_filter] 날짜 필터 적용 중 오류 발생: {e}")
-        raise
-
+        time.sleep(300)
                 
 def extract_order_summary(driver, wait):
     """
