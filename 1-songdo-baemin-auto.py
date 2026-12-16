@@ -766,7 +766,7 @@ def set_daily_filter(driver, wait):
             "arguments[0].scrollIntoView({block: 'center'});",
             filter_button
         )
-        time.sleep(300)
+        time.sleep(3)
 
         driver.execute_script("arguments[0].click();", filter_button)
  
@@ -777,22 +777,32 @@ def set_daily_filter(driver, wait):
         raise    
 
         # "일・주" 라벨 클릭
-        daily_filter_xpath = '//*[@id=":r8m:"]'
-        element = wait.until(EC.presence_of_element_located((By.XPATH, daily_filter_xpath)))
-        driver.execute_script("arguments[0].scrollIntoView(true);", element)
+        daily_filter_xpath = '//input[@name="DateFilterType" and @value="dailyWeekly"]'
+        element = wait.until(
+            EC.presence_of_element_located((By.XPATH, daily_filter_xpath))
+        )
+
+        # 연결된 label 클릭
+        daily_label = element.find_element(By.XPATH, "./following-sibling::label")
+
+        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", daily_label)
         time.sleep(0.3)
-        driver.execute_script("arguments[0].click();", element)
+        driver.execute_script("arguments[0].click();", daily_label)
         time.sleep(0.5)
 
         # '적용' 버튼 클릭
-        apply_button_xpath = '//*[@id=":r48:"]/div[3]/button'
-        apply_button = wait.until(EC.element_to_be_clickable((By.XPATH, apply_button_xpath)))
-        driver.execute_script("arguments[0].scrollIntoView(true);", apply_button)
+        apply_button_xpath = '//button[normalize-space(.)="적용"]'
+        apply_button = wait.until(
+            EC.element_to_be_clickable((By.XPATH, apply_button_xpath))
+        )
+
+        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", apply_button)
         time.sleep(0.3)
         driver.execute_script("arguments[0].click();", apply_button)
-    
+
         time.sleep(0.3)
         logging.info("날짜 필터 '일・주' 적용 완료")
+
     except Exception as e:
         logging.warning(f"[set_daily_filter] 날짜 필터 적용 중 오류 발생: {e}")
         raise
