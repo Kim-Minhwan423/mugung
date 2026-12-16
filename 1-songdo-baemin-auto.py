@@ -741,6 +741,8 @@ def navigate_to_order_history(driver, wait):
     )
 
     logging.info("주문내역 페이지 진입 확인")
+
+    time.sleep(500)
     
 def set_daily_filter(driver, wait):
     import logging
