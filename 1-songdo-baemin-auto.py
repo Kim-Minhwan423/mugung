@@ -1236,96 +1236,96 @@ def extract_sales_details(driver, wait):
 # ========================================================
 
 # Contents-module 내부의 세 번째 영역에 있는 버튼 탐색
-    next_button_selector = (
-        "div[class*='Contents-module'] "
-        "div:nth-child(3) > span > button"
-    )
-
-    try:
-        # 현재 페이지 첫 주문 내용 저장
-        first_row_selector = (
-            "table tbody tr:nth-child(2)"
+        next_button_selector = (
+            "div[class*='Contents-module'] "
+            "div:nth-child(3) > span > button"
         )
 
-        first_row = WebDriverWait(driver, 10).until(
-            EC.presence_of_element_located(
-                (By.CSS_SELECTOR, first_row_selector)
+        try:
+            # 현재 페이지 첫 주문 내용 저장
+            first_row_selector = (
+                "table tbody tr:nth-child(2)"
+           )
+    
+            first_row = WebDriverWait(driver, 10).until(
+                EC.presence_of_element_located(
+                    (By.CSS_SELECTOR, first_row_selector)
+                )
             )
-        )
 
-        old_page_text = first_row.text
+            old_page_text = first_row.text
 
         # 다음 페이지 버튼 찾기
-        next_button = WebDriverWait(driver, 5).until(
-            EC.presence_of_element_located(
-                (By.CSS_SELECTOR, next_button_selector)
+            next_button = WebDriverWait(driver, 5).until(
+                EC.presence_of_element_located(
+                    (By.CSS_SELECTOR, next_button_selector)
+                )
             )
-        )
 
         # 마지막 페이지 확인
-        button_class = next_button.get_attribute("class") or ""
+            button_class = next_button.get_attribute("class") or ""
 
-        disabled = (
-            next_button.get_attribute("disabled") is not None
-            or next_button.get_attribute("aria-disabled") == "true"
-            or "disabled" in button_class.lower()
-            or next_button.get_attribute("data-disabled") == "true"
-        )
+            disabled = (
+                next_button.get_attribute("disabled") is not None
+                or next_button.get_attribute("aria-disabled") == "true"
+                or "disabled" in button_class.lower()
+                or next_button.get_attribute("data-disabled") == "true"
+            )
     
-        if disabled:
-            logging.info("마지막 페이지 도달 → 크롤링 종료")
-            break
+            if disabled:
+                logging.info("마지막 페이지 도달 → 크롤링 종료")
+                break
 
     # 버튼 화면 중앙으로 이동
-        driver.execute_script(
-            "arguments[0].scrollIntoView({block: 'center'});",
-            next_button
-        )
+           driver.execute_script(
+                "arguments[0].scrollIntoView({block: 'center'});",
+                next_button
+            )
 
     # 클릭 가능 대기
-        WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable(
-                (By.CSS_SELECTOR, next_button_selector)
+            WebDriverWait(driver, 5).until(
+                EC.element_to_be_clickable(
+                    (By.CSS_SELECTOR, next_button_selector)
+                )
             )
-        )
 
     # 버튼 클릭
-       next_button.click()
+           next_button.click()
 
-        logging.info("다음 페이지 버튼 클릭")
+            logging.info("다음 페이지 버튼 클릭")
 
     # 실제 페이지 데이터 변경 대기
-       WebDriverWait(driver, 10).until(
-            lambda d: (
-                d.find_element(
-                    By.CSS_SELECTOR,
-                    first_row_selector
-                ).text != old_page_text
+           WebDriverWait(driver, 10).until(
+                lambda d: (
+                    d.find_element(
+                        By.CSS_SELECTOR,
+                        first_row_selector
+                    ).text != old_page_text
+                )
             )
-        )
 
     # 다음 페이지에서는 주문 행 번호 초기화
-        detail_tr = 2
+            detail_tr = 2
 
     # 펼치기 실패 횟수 초기화
-        fail_count = 0
+            fail_count = 0
 
-        logging.info("다음 페이지 로딩 완료 → 주문 추출 재시작")
+            logging.info("다음 페이지 로딩 완료 → 주문 추출 재시작")
 
-        time.sleep(0.5)
+            time.sleep(0.5)
 
-    except TimeoutException:
-        logging.warning(
-            "다음 페이지 버튼 또는 데이터 변경을 확인하지 못했습니다. "
-            "크롤링 종료"
-        )
-        break
+        except TimeoutException:
+            logging.warning(
+                "다음 페이지 버튼 또는 데이터 변경을 확인하지 못했습니다. "
+                "크롤링 종료"
+            )
+            break
 
-    except Exception as e:
-        logging.error(
-            f"페이지 이동 중 오류: {type(e).__name__}: {e}"
-        )
-        break
+        except Exception as e:
+            logging.error(
+                f"페이지 이동 중 오류: {type(e).__name__}: {e}"
+            )
+            break
 
     # ============================================================
     # 최종 결과 반환
