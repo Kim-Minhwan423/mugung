@@ -1231,7 +1231,8 @@ def extract_sales_details(driver, wait):
         # ========================================================
         next_button_selector = (
             "#root > div.Frame.medium > div.frame-container.lnb-transitioning > div.frame-body > div > div.Flex_c_qx9u_bbdidai.Flex_c_qx9u_bbdidak.Contents-module__Y5jH > div > div:nth-child(3) > span > button > span > svg"
-
+        )
+            
         try:
             # 현재 페이지 첫 주문 내용 저장
             first_row = driver.find_element(
