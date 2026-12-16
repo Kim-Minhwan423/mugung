@@ -766,7 +766,7 @@ def set_daily_filter(driver, wait):
             "arguments[0].scrollIntoView({block: 'center'});",
             filter_button
         )
-        time.sleep(0.3)
+        time.sleep(300)
 
         driver.execute_script("arguments[0].click();", filter_button)
  
