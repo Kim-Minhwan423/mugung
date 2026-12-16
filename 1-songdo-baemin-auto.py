@@ -1231,11 +1231,12 @@ def extract_sales_details(driver, wait):
             detail_tr += 2
 
 
-# ========================================================
-# 다음 페이지 버튼
-# ========================================================
 
-# Contents-module 내부의 세 번째 영역에 있는 버튼 탐색
+        # ========================================================
+        # 다음 페이지 버튼
+        # ========================================================
+
+        # Contents-module 내부의 세 번째 영역에 있는 버튼 탐색
         next_button_selector = (
             "div[class*='Contents-module'] "
             "div:nth-child(3) > span > button"
@@ -1245,8 +1246,8 @@ def extract_sales_details(driver, wait):
             # 현재 페이지 첫 주문 내용 저장
             first_row_selector = (
                 "table tbody tr:nth-child(2)"
-           )
-    
+            )
+
             first_row = WebDriverWait(driver, 10).until(
                 EC.presence_of_element_located(
                     (By.CSS_SELECTOR, first_row_selector)
@@ -1255,14 +1256,14 @@ def extract_sales_details(driver, wait):
 
             old_page_text = first_row.text
 
-        # 다음 페이지 버튼 찾기
+            # 다음 페이지 버튼 찾기
             next_button = WebDriverWait(driver, 5).until(
                 EC.presence_of_element_located(
                     (By.CSS_SELECTOR, next_button_selector)
                 )
             )
 
-        # 마지막 페이지 확인
+            # 마지막 페이지 확인
             button_class = next_button.get_attribute("class") or ""
 
             disabled = (
@@ -1271,31 +1272,31 @@ def extract_sales_details(driver, wait):
                 or "disabled" in button_class.lower()
                 or next_button.get_attribute("data-disabled") == "true"
             )
-    
+
             if disabled:
                 logging.info("마지막 페이지 도달 → 크롤링 종료")
                 break
 
-    # 버튼 화면 중앙으로 이동
-           driver.execute_script(
+            # 버튼 화면 중앙으로 이동
+            driver.execute_script(
                 "arguments[0].scrollIntoView({block: 'center'});",
                 next_button
             )
 
-    # 클릭 가능 대기
-            WebDriverWait(driver, 5).until(
+            # 클릭 가능 대기
+            next_button = WebDriverWait(driver, 5).until(
                 EC.element_to_be_clickable(
                     (By.CSS_SELECTOR, next_button_selector)
                 )
             )
 
-    # 버튼 클릭
-           next_button.click()
+            # 버튼 클릭
+            next_button.click()
 
             logging.info("다음 페이지 버튼 클릭")
 
-    # 실제 페이지 데이터 변경 대기
-           WebDriverWait(driver, 10).until(
+            # 실제 페이지 데이터 변경 대기
+            WebDriverWait(driver, 10).until(
                 lambda d: (
                     d.find_element(
                         By.CSS_SELECTOR,
@@ -1304,10 +1305,10 @@ def extract_sales_details(driver, wait):
                 )
             )
 
-    # 다음 페이지에서는 주문 행 번호 초기화
+            # 다음 페이지에서는 주문 행 번호 초기화
             detail_tr = 2
 
-    # 펼치기 실패 횟수 초기화
+            # 펼치기 실패 횟수 초기화
             fail_count = 0
 
             logging.info("다음 페이지 로딩 완료 → 주문 추출 재시작")
@@ -1327,10 +1328,8 @@ def extract_sales_details(driver, wait):
             )
             break
 
-    # ============================================================
-    # 최종 결과 반환
-    # ============================================================
     return sales_data
+
 ###############################################################################
 # 메인 함수
 ###############################################################################
