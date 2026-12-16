@@ -749,9 +749,32 @@ def set_daily_filter(driver, wait):
     from selenium.webdriver.common.by import By
 
     logging.info("날짜 필터 설정 시작")
-    
     try:
+        filter_button_selector = (
+            "#root > div.Frame.medium > div.frame-container.lnb-transitioning "
+            "> div.frame-body > div > div.FilterContainer-module__LdZF "
+            "> button.FilterContainer-module__ve-e.FilterContainer-module__uUIp"
+        )
 
+        filter_button = WebDriverWait(driver, 15).until(
+            EC.element_to_be_clickable(
+                (By.CSS_SELECTOR, filter_button_selector)
+            )
+        )
+
+        driver.execute_script(
+            "arguments[0].scrollIntoView({block: 'center'});",
+            filter_button
+        )
+        time.sleep(0.3)
+
+        driver.execute_script("arguments[0].click();", filter_button)
+ 
+        logging.info("주문내역 페이지 진입 확인 및 필터 버튼 클릭 완료")
+
+    except Exception as e:
+        logging.error(f"주문내역 페이지 확인 또는 필터 버튼 클릭 실패: {e}")
+        raise    
 
         # "일・주" 라벨 클릭
         daily_filter_xpath = '//*[@id=":r6o:"]'
