@@ -735,7 +735,7 @@ def navigate_to_order_history(driver, wait):
         EC.presence_of_element_located(
             (
                 By.CSS_SELECTOR,
-                "div.OrderHistoryPage-module__R0bB"
+                "#root > div.Frame.medium > div.frame-container.lnb-transitioning > div.frame-body > div > div.FilterContainer-module__LdZF > button.FilterContainer-module__ve-e.FilterContainer-module__uUIp"
             )
         )
     )
