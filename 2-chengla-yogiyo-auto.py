@@ -127,24 +127,69 @@ def get_chrome_driver(use_profile=False):
 ###############################################################################
 # 4. 요기요 로그인 및 페이지 이동
 ###############################################################################
+
 def login_yogiyo(driver, yogiyo_id, yogiyo_pw):
     driver.get("https://ceo.yogiyo.co.kr/self-service-home/")
     logging.info("요기요 사장님 사이트 로그인 페이지 접속 완료")
 
-    id_selector = "#root > div > div.LoginLayout__Container-sc-1dkvjmn-1.cFYxDO > div > div.Login__Container-sc-11eppm3-0.eVSjOb > form > div:nth-child(1) > div > div.sc-fEOsli.iqThlJ > div.sc-bjUoiL.LLOzV > input"
-    pw_selector = "#root > div > div.LoginLayout__Container-sc-1dkvjmn-1.cFYxDO > div > div.Login__Container-sc-11eppm3-0.eVSjOb > form > div:nth-child(2) > div > div.sc-fEOsli.iqThlJ > div.sc-bjUoiL.LLOzV > input"
-    login_btn_selector = "#root > div > div.LoginLayout__Container-sc-1dkvjmn-1.cFYxDO > div > div.Login__Container-sc-11eppm3-0.eVSjOb > form > button"
+    # 실제 입력창(input)을 선택
+    id_selector = (
+        "#root > div > div.LoginLayout__Container-sc-1dkvjmn-1.cFYxDO "
+        "> div > div.Login__Container-sc-11eppm3-0.eVSjOb "
+        "> div > form > div:nth-child(1) input"
+    )
+
+    pw_selector = (
+        "#root > div > div.LoginLayout__Container-sc-1dkvjmn-1.cFYxDO "
+        "> div > div.Login__Container-sc-11eppm3-0.eVSjOb "
+        "> div > form > div:nth-child(2) "
+        "> div > div.sc-fEOsli.iqThlJ "
+        "> div.sc-bjUoiL.LLOzV > input"
+    )
+
+    login_btn_selector = (
+        "#root > div > div.LoginLayout__Container-sc-1dkvjmn-1.cFYxDO "
+        "> div > div.Login__Container-sc-11eppm3-0.eVSjOb "
+        "> div > form > button"
+    )
 
     try:
-        WebDriverWait(driver, 10).until(EC.visibility_of_element_located((By.CSS_SELECTOR, id_selector)))
-        driver.find_element(By.CSS_SELECTOR, id_selector).send_keys(yogiyo_id)
-        logging.info("아이디 입력")
-        driver.find_element(By.CSS_SELECTOR, pw_selector).send_keys(yogiyo_pw)
-        logging.info("비밀번호 입력")
-        driver.find_element(By.CSS_SELECTOR, login_btn_selector).click()
-        logging.info("로그인 버튼 클릭")
+        # 1. 아이디 입력창 대기
+        id_input = WebDriverWait(driver, 15).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, id_selector))
+        )
+
+        id_input.clear()
+        id_input.send_keys(yogiyo_id)
+        logging.info("아이디 입력 완료")
+
+        # 2. 비밀번호 입력창 대기
+        pw_input = WebDriverWait(driver, 15).until(
+            EC.element_to_be_clickable((By.CSS_SELECTOR, pw_selector))
+        )
+
+        pw_input.clear()
+        pw_input.send_keys(yogiyo_pw)
+        logging.info("비밀번호 입력 완료")
+
+        # 3. 로그인 버튼 클릭
+        login_btn = WebDriverWait(driver, 15).until(
+            EC.element_to_be_clickable(
+                (By.CSS_SELECTOR, login_btn_selector)
+            )
+        )
+
+        login_btn.click()
+        logging.info("로그인 버튼 클릭 완료")
+
     except TimeoutException:
-        logging.warning("로그인 페이지 로딩 Timeout")
+        logging.error("로그인 요소를 찾지 못했거나 입력 가능한 상태가 아닙니다.")
+        raise
+
+    except Exception as e:
+        logging.error(f"요기요 로그인 중 오류 발생: {e}")
+        raise
+
     time.sleep(5)
 
 def close_popup_if_exist(driver):
