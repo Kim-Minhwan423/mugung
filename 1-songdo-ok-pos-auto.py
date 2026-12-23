@@ -203,6 +203,9 @@ def process_inventory(driver, sheet_inventory):
 
     base = '//*[@id="mySheet1-table"]/tbody/tr[3]/td/div/div[1]/table/tbody'
 
+    # 전체 행 가져오기
+    rows = driver.find_elements(By.XPATH, f"{base}/tr")
+    
     # =================================================
     # 21~24번째 행 실제 HTML 확인
     # =================================================
