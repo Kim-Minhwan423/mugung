@@ -203,55 +203,111 @@ def process_inventory(driver, sheet_inventory):
 
     base = '//*[@id="mySheet1-table"]/tbody/tr[3]/td/div/div[1]/table/tbody'
 
-    # 🔥 행 개수 자동 감지
+    # =================================================
+    # 전체 행 개수 확인
+    # =================================================
     rows = driver.find_elements(By.XPATH, f"{base}/tr")
 
-    # 셀 합산용
-    cell_qty_map = {cell: 0 for cell in set(code_to_cell.values())}
+    print("========================================")
+    print("[DEBUG] 전체 인식 행 개수:", len(rows))
 
-    for row in range(2, len(rows)+1):
+    # 18~26번째 행 상세 확인
+    for i in range(18, min(len(rows) + 1, 27)):
+
+        try:
+            row_element = driver.find_element(
+                By.XPATH, f"{base}/tr[{i}]"
+            )
+
+            print(
+                f"[DEBUG] tr[{i}]",
+                "class:", row_element.get_attribute("class"),
+                "text:", row_element.text
+            )
+
+        except Exception as e:
+            print(f"[DEBUG] tr[{i}] 읽기 실패:", e)
+
+    print("========================================")
+
+    # =================================================
+    # 셀 합산용
+    # =================================================
+    cell_qty_map = {
+        cell: 0 for cell in set(code_to_cell.values())
+    }
+
+    # =================================================
+    # 기존 재고 데이터 추출
+    # =================================================
+    for row in range(2, len(rows) + 1):
 
         if row == 2:
             code_col = 6
             qty_col = 8
             price_col = 9
+
         else:
             code_col = 5
             qty_col = 7
             price_col = 8
 
         try:
-            code = "".join(driver.find_element(
-                By.XPATH, f"{base}/tr[{row}]/td[{code_col}]"
-            ).text.split())
+            code = "".join(
+                driver.find_element(
+                    By.XPATH,
+                    f"{base}/tr[{row}]/td[{code_col}]"
+                ).text.split()
+            )
 
             if code not in code_to_cell:
                 continue
 
-            qty_value = get_int(driver, f"{base}/tr[{row}]/td[{qty_col}]")
-            price_value = get_int(driver, f"{base}/tr[{row}]/td[{price_col}]")
+            qty_value = get_int(
+                driver,
+                f"{base}/tr[{row}]/td[{qty_col}]"
+            )
+
+            price_value = get_int(
+                driver,
+                f"{base}/tr[{row}]/td[{price_col}]"
+            )
 
             if code in special_prices:
-                qty = price_value // special_prices[code] if price_value else 0
+                qty = (
+                    price_value // special_prices[code]
+                    if price_value else 0
+                )
+
             else:
                 qty = qty_value
 
             cell = code_to_cell[code]
-            cell_qty_map[cell] += qty   # 🔥 합산
+
+            cell_qty_map[cell] += qty
 
             print(f"OKPOS → {code} → {qty} → {cell}")
 
         except Exception as e:
             print(f"row {row} 오류:", e)
 
-    # 🔥 모든 셀 기록 (0도 포함)
+    # =================================================
+    # 구글시트 업데이트
+    # =================================================
     updates = []
+
     for cell, qty in cell_qty_map.items():
-        updates.append({"range": cell, "values": [[qty]]})
+
+        updates.append({
+            "range": cell,
+            "values": [[qty]]
+        })
 
     sheet_inventory.batch_update(updates)
 
     print("[INFO] 재고 시트 업데이트 완료")
+
+
 # =====================================================
 # 메인
 # =====================================================
