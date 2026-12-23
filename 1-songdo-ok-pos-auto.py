@@ -204,32 +204,39 @@ def process_inventory(driver, sheet_inventory):
     base = '//*[@id="mySheet1-table"]/tbody/tr[3]/td/div/div[1]/table/tbody'
 
     # =================================================
-    # 전체 행 개수 확인
+    # 21~24번째 행 실제 HTML 확인
     # =================================================
-    rows = driver.find_elements(By.XPATH, f"{base}/tr")
-
     print("========================================")
-    print("[DEBUG] 전체 인식 행 개수:", len(rows))
+    print("[DEBUG] 행별 실제 HTML 확인")
 
-    # 18~26번째 행 상세 확인
-    for i in range(18, min(len(rows) + 1, 27)):
+    for i in range(19, 25):
 
         try:
             row_element = driver.find_element(
                 By.XPATH, f"{base}/tr[{i}]"
             )
 
+            print(f"\n========== TR[{i}] ==========")
+
             print(
-                f"[DEBUG] tr[{i}]",
-                "class:", row_element.get_attribute("class"),
-                "text:", row_element.text
+                "[TEXT]",
+                repr(row_element.text)
+            )
+
+            print(
+                "[CLASS]",
+                row_element.get_attribute("class")
+            )
+
+            print(
+                "[OUTER HTML]",
+                row_element.get_attribute("outerHTML")[:10000]
             )
 
         except Exception as e:
-            print(f"[DEBUG] tr[{i}] 읽기 실패:", e)
+            print(f"[ERROR] TR[{i}]:", e)
 
     print("========================================")
-
     # =================================================
     # 셀 합산용
     # =================================================
