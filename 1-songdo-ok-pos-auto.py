@@ -263,25 +263,46 @@ def process_inventory(driver, sheet_inventory):
             price_col = 8
 
         try:
+            # 코드 추출: .text 대신 textContent 사용
+            code_element = driver.find_element(
+                By.XPATH,
+                f"{base}/tr[{row}]/td[{code_col}]"
+            )
+
             code = "".join(
-                driver.find_element(
-                    By.XPATH,
-                    f"{base}/tr[{row}]/td[{code_col}]"
-                ).text.split()
+                code_element.get_attribute("textContent").split()
             )
 
             if code not in code_to_cell:
                 continue
 
-            qty_value = get_int(
-                driver,
+            # 수량 추출
+            qty_element = driver.find_element(
+                By.XPATH,
                 f"{base}/tr[{row}]/td[{qty_col}]"
             )
 
-            price_value = get_int(
-                driver,
+            qty_text = (
+                qty_element.get_attribute("textContent")
+                .replace(",", "")
+                .strip()
+            )
+
+            qty_value = int(qty_text) if qty_text.isdigit() else 0
+
+            # 금액 추출
+            price_element = driver.find_element(
+                By.XPATH,
                 f"{base}/tr[{row}]/td[{price_col}]"
             )
+
+            price_text = (
+                price_element.get_attribute("textContent")
+                .replace(",", "")
+                .strip()
+            )
+
+            price_value = int(price_text) if price_text.isdigit() else 0
 
             if code in special_prices:
                 qty = (
