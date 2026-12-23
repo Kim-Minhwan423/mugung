@@ -37,8 +37,8 @@ def close_okpos_popup(driver):
     driver.switch_to.default_content()
 
     popup_buttons = [
-        "#divPopupCloseButton0 > button",
-        "#divPopupCloseButton1 > button"
+        "body > div:nth-child(3) > div:nth-child(2) > button:nth-child(1)",
+        "body > div:nth-child(3) > div:nth-child(2) > button:nth-child(1)"
     ]
 
     # 버튼은 있으면 무조건 누른다 (여러 번 시도)
