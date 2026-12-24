@@ -322,21 +322,26 @@ def process_inventory(driver, sheet_inventory):
         except Exception as e:
             print(f"row {row} 오류:", e)
 
+
     # =================================================
-    # 구글시트 업데이트
+    # 구글시트 업데이트 (0인 값은 입력하지 않음)
     # =================================================
     updates = []
 
     for cell, qty in cell_qty_map.items():
+
+        if qty == 0:
+            continue
 
         updates.append({
             "range": cell,
             "values": [[qty]]
         })
 
-    sheet_inventory.batch_update(updates)
+    if updates:
+        sheet_inventory.batch_update(updates)
 
-    print("[INFO] 재고 시트 업데이트 완료")
+    print(f"[INFO] 재고 시트 업데이트 완료 (입력 {len(updates)}개 / 0 제외)")
 
 
 # =====================================================
@@ -365,7 +370,7 @@ def main():
         sheet_inventory = spreadsheet.worksheet("재고")
         options = webdriver.ChromeOptions()
 
-        #options.add_argument("--headless=new")
+        options.add_argument("--headless=new")
         options.add_argument("--disable-gpu")
         options.add_argument("--window-size=1720,1080")
 
