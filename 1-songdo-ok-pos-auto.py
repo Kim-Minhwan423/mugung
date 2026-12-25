@@ -419,27 +419,48 @@ def main():
         # OKPOS 로그인
         # ========================================================
 
+        # 기본 페이지로 전환
+        driver.switch_to.default_content()
+
+        # 로그인 페이지 로딩 대기
         WebDriverWait(driver, 20).until(
-            EC.presence_of_element_located((By.CSS_SELECTOR, "#user_id"))
+            EC.url_contains("/login/login_form.jsp")
         )
 
-        driver.find_element(
-            By.CSS_SELECTOR, "#user_id"
-        ).send_keys(os.getenv("SONGDO_OK_POS_ID"))
+        # 아이디 입력창 대기
+        user_id_element = WebDriverWait(driver, 20).until(
+            EC.visibility_of_element_located(
+                (By.CSS_SELECTOR, "#user_id")
+            )
+        )
 
-        driver.find_element(
+        # 아이디 입력
+        user_id_element.send_keys(
+            os.getenv("SONGDO_OK_POS_ID")
+        )
+
+        # 비밀번호 입력
+        user_pw_element = driver.find_element(
             By.CSS_SELECTOR, "#user_pwd"
-        ).send_keys(os.getenv("SONGDO_OK_POS_PW"))
+        )
 
-        driver.find_element(
+        user_pw_element.send_keys(
+            os.getenv("SONGDO_OK_POS_PW")
+        )
+
+        # 로그인 버튼 클릭
+        login_button = driver.find_element(
             By.CSS_SELECTOR,
-            "#loginForm > div:nth-child(4) > div:nth-child(5) > img"
-        ).click()
+            "#loginForm img[onclick='doSubmit();']"
+        )
+
+        login_button.click()
 
         time.sleep(5)
 
         print("[INFO] OKPOS 로그인 진행 완료")
-                # ✅ 팝업 전부 닫기
+        
+        # ✅ 팝업 전부 닫기
         close_okpos_popup(driver)
 
         # 즐겨찾기 → 일별종합
