@@ -452,7 +452,50 @@ def main():
         # 입력값 길이 확인 (실제 비밀번호는 출력하지 않음)
         print("[DEBUG] 입력 아이디 길이:", len(okpos_id))
         print("[DEBUG] 입력 비밀번호 길이:", len(okpos_pw))
+        
+        # ========================================================
+        # OKPOS 브라우저 환경 진단
+        # ========================================================
 
+        print("========================================")
+        print("[DEBUG] 브라우저 환경 진단")
+
+        browser_info = driver.execute_script("""
+            return {
+                userAgent: navigator.userAgent,
+                webdriver: navigator.webdriver,
+                platform: navigator.platform,
+                language: navigator.language,
+                languages: navigator.languages,
+                cookieEnabled: navigator.cookieEnabled
+            };
+        """)
+
+        for key, value in browser_info.items():
+            print(f"[DEBUG] {key}: {value}")
+
+        print("[DEBUG] 현재 URL:", driver.current_url)
+        print("[DEBUG] 쿠키 개수:", len(driver.get_cookies()))
+
+        print("========================================")
+
+        # ========================================================
+        # 로그인 함수 직접 실행
+        # ========================================================
+
+        submit_function_exists = driver.execute_script(
+            "return typeof window.doSubmit === 'function';"
+        )
+
+        print("[DEBUG] doSubmit 함수 존재 여부:",
+              submit_function_exists)
+
+        if not submit_function_exists:
+            raise Exception("로그인 함수 doSubmit()을 찾을 수 없습니다.")
+
+        driver.execute_script("window.doSubmit();")
+
+        print("[INFO] 로그인 요청 전송 완료")
 
         # ========================================================
         # OKPOS 로그인 버튼 실행 및 결과 확인
