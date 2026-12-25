@@ -397,6 +397,25 @@ def main():
             print("[WARN] 페이지 로드 타임아웃, DOM 기준 진행")
 
         # ========================================================
+        # 로그인 페이지 상태 확인
+        # ========================================================
+
+        print("========================================")
+        print("[DEBUG] 현재 URL:", driver.current_url)
+        print("[DEBUG] 페이지 제목:", driver.title)
+
+        print("[DEBUG] 현재 iframe 개수:",
+              len(driver.find_elements(By.TAG_NAME, "iframe")))
+
+        print("[DEBUG] user_id 존재 여부:",
+              len(driver.find_elements(By.CSS_SELECTOR, "#user_id")))
+
+        print("[DEBUG] 페이지 HTML:")
+        print(driver.page_source[:15000])
+
+        print("========================================")
+        
+        # ========================================================
         # OKPOS 로그인
         # ========================================================
 
