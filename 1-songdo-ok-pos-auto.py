@@ -453,24 +453,39 @@ def main():
         print("[DEBUG] 입력 아이디 길이:", len(okpos_id))
         print("[DEBUG] 입력 비밀번호 길이:", len(okpos_pw))
 
-        # 로그인 버튼 클릭
-        login_button = driver.find_element(
-            By.CSS_SELECTOR,
-            "#loginForm img[onclick='doSubmit();']"
+
+        # ========================================================
+        # OKPOS 로그인 버튼 실행 및 결과 확인
+        # ========================================================
+
+        # 입력값 확인
+        print("[DEBUG] 입력된 아이디:",
+              user_id_element.get_attribute("value"))
+
+        print("[DEBUG] 비밀번호 입력 여부:",
+              bool(user_pw_element.get_attribute("value")))
+
+        # doSubmit 함수 존재 여부 확인
+        submit_function_exists = driver.execute_script(
+            "return typeof window.doSubmit === 'function';"
         )
 
-        driver.execute_script(
-            "arguments[0].click();",
-            login_button
-        )
+        print("[DEBUG] doSubmit 함수 존재 여부:",
+              submit_function_exists)
 
-        print("[INFO] 로그인 요청 전송 완료")
+        if not submit_function_exists:
+            raise Exception("로그인 함수 doSubmit()을 찾을 수 없습니다.")
+
+        # 로그인 함수 직접 실행
+        driver.execute_script("window.doSubmit();")
+
+        print("[INFO] doSubmit() 직접 실행 완료")
+
+        time.sleep(5)
 
         # ========================================================
         # 로그인 결과 iframe 확인
         # ========================================================
-
-        time.sleep(5)
 
         driver.switch_to.default_content()
 
@@ -484,21 +499,29 @@ def main():
 
         print("========================================")
         print("[DEBUG] OKPOS 로그인 결과 확인")
-        print("[DEBUG] 결과 iframe URL:", driver.execute_script(
-            "return window.location.href;"
-        ))
 
-        print("[DEBUG] 결과 iframe 제목:", driver.title)
+        print("[DEBUG] 결과 iframe URL:",
+              driver.execute_script("return window.location.href;"))
+
+        print("[DEBUG] 결과 iframe 제목:",
+              driver.execute_script("return document.title;"))
 
         print("[DEBUG] 결과 iframe 본문:")
-        print(driver.find_element(By.TAG_NAME, "body").text[:10000])
+
+        print(driver.execute_script(
+            "return document.body ? document.body.innerText : 'BODY 없음';"
+        )[:10000])
+
+        print("[DEBUG] 결과 iframe HTML:")
+        print(driver.page_source[:10000])
 
         print("========================================")
 
-        # 다시 최상위 페이지로 복귀
+        # 최상위 페이지로 복귀
         driver.switch_to.default_content()
 
         print("[INFO] 로그인 결과 확인 완료")
+
         
         # ========================================================
         # 로그인 이후 화면 및 프레임 확인
