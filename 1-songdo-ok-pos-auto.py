@@ -396,13 +396,31 @@ def main():
         except Exception:
             print("[WARN] 페이지 로드 타임아웃, DOM 기준 진행")
 
-        WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.ID, "user_id")))
-        driver.find_element(By.ID, "user_id").send_keys(os.getenv("SONGDO_OK_POS_ID"))
-        driver.find_element(By.ID, "user_pwd").send_keys(os.getenv("SONGDO_OK_POS_PW"))
-        driver.find_element(By.CSS_SELECTOR, "#loginForm > div:nth-child(4) > div:nth-child(5) > img").click()
+        # ========================================================
+        # OKPOS 로그인
+        # ========================================================
+
+        WebDriverWait(driver, 20).until(
+            EC.presence_of_element_located((By.CSS_SELECTOR, "#user_id"))
+        )
+
+        driver.find_element(
+            By.CSS_SELECTOR, "#user_id"
+        ).send_keys(os.getenv("SONGDO_OK_POS_ID"))
+
+        driver.find_element(
+            By.CSS_SELECTOR, "#user_pwd"
+        ).send_keys(os.getenv("SONGDO_OK_POS_PW"))
+
+        driver.find_element(
+            By.CSS_SELECTOR,
+            "#loginForm > div:nth-child(4) > div:nth-child(5) > img"
+        ).click()
+
         time.sleep(5)
 
-        # ✅ 팝업 전부 닫기
+        print("[INFO] OKPOS 로그인 진행 완료")
+                # ✅ 팝업 전부 닫기
         close_okpos_popup(driver)
 
         # 즐겨찾기 → 일별종합
