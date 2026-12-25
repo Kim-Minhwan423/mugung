@@ -425,17 +425,33 @@ def main():
         # 로그인 페이지 로딩 대기
         WebDriverWait(driver, 20).until(
             EC.visibility_of_element_located(
-                (By.CSS_SELECTOR, "#user_id")
+                (By.ID, "user_id")
             )
         )
 
+        # 환경변수 확인
+        okpos_id = os.getenv("SONGDO_OK_POS_ID")
+        okpos_pw = os.getenv("SONGDO_OK_POS_PW")
+
+        if not okpos_id or not okpos_pw:
+            raise Exception("OKPOS 아이디 또는 비밀번호 환경변수가 비어 있습니다.")
+
+        print("[DEBUG] OKPOS 아이디 환경변수 확인 완료")
+        print("[DEBUG] OKPOS 비밀번호 환경변수 확인 완료")
+
         # 아이디 입력
         user_id_element = driver.find_element(By.ID, "user_id")
-        user_id_element.send_keys(os.getenv("SONGDO_OK_POS_ID"))
+        user_id_element.clear()
+        user_id_element.send_keys(okpos_id)
 
         # 비밀번호 입력
         user_pw_element = driver.find_element(By.ID, "user_pwd")
-        user_pw_element.send_keys(os.getenv("SONGDO_OK_POS_PW"))
+        user_pw_element.clear()
+        user_pw_element.send_keys(okpos_pw)
+
+        # 입력값 길이 확인 (실제 비밀번호는 출력하지 않음)
+        print("[DEBUG] 입력 아이디 길이:", len(okpos_id))
+        print("[DEBUG] 입력 비밀번호 길이:", len(okpos_pw))
 
         # 로그인 버튼 클릭
         login_button = driver.find_element(
@@ -443,24 +459,46 @@ def main():
             "#loginForm img[onclick='doSubmit();']"
         )
 
-        login_button.click()
+        driver.execute_script(
+            "arguments[0].click();",
+            login_button
+        )
 
-        print("[INFO] 로그인 버튼 클릭 완료")
+        print("[INFO] 로그인 요청 전송 완료")
 
-        # 로그인 이후 화면 전환 대기
+        # ========================================================
+        # 로그인 결과 iframe 확인
+        # ========================================================
+
         time.sleep(5)
 
-        print("[DEBUG] 로그인 이후 URL:", driver.current_url)
-        print("[DEBUG] 로그인 이후 제목:", driver.title)
+        driver.switch_to.default_content()
 
-        # 로그인 성공 여부 확인
-        if "/login/login_form.jsp" in driver.current_url:
-            print("[ERROR] OKPOS 로그인 실패 - 로그인 페이지에 머물러 있습니다.")
-            print("[DEBUG] 현재 페이지 HTML:")
-            print(driver.page_source[:10000])
-            raise Exception("OKPOS 로그인 실패")
+        login_frame = WebDriverWait(driver, 20).until(
+            EC.presence_of_element_located(
+                (By.ID, "LoginActionFrame")
+            )
+        )
 
-        print("[INFO] OKPOS 로그인 페이지 이탈 확인")
+        driver.switch_to.frame(login_frame)
+
+        print("========================================")
+        print("[DEBUG] OKPOS 로그인 결과 확인")
+        print("[DEBUG] 결과 iframe URL:", driver.execute_script(
+            "return window.location.href;"
+        ))
+
+        print("[DEBUG] 결과 iframe 제목:", driver.title)
+
+        print("[DEBUG] 결과 iframe 본문:")
+        print(driver.find_element(By.TAG_NAME, "body").text[:10000])
+
+        print("========================================")
+
+        # 다시 최상위 페이지로 복귀
+        driver.switch_to.default_content()
+
+        print("[INFO] 로그인 결과 확인 완료")
         
         # ========================================================
         # 로그인 이후 화면 및 프레임 확인
