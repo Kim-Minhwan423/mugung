@@ -373,7 +373,8 @@ def main():
         #options.add_argument("--headless=new")
         options.add_argument("--disable-gpu")
         options.add_argument("--window-size=1720,1080")
-
+        options.add_argument("--disable-popup-blocking")
+        
         # 🔥 렌더링 안정화 핵심 옵션
         options.page_load_strategy = "eager"
         options.add_argument("--disable-features=VizDisplayCompositor")
@@ -419,34 +420,22 @@ def main():
         # OKPOS 로그인
         # ========================================================
 
-        # 기본 페이지로 전환
         driver.switch_to.default_content()
 
         # 로그인 페이지 로딩 대기
         WebDriverWait(driver, 20).until(
-            EC.url_contains("/login/login_form.jsp")
-        )
-
-        # 아이디 입력창 대기
-        user_id_element = WebDriverWait(driver, 20).until(
             EC.visibility_of_element_located(
                 (By.CSS_SELECTOR, "#user_id")
             )
         )
 
         # 아이디 입력
-        user_id_element.send_keys(
-            os.getenv("SONGDO_OK_POS_ID")
-        )
+        user_id_element = driver.find_element(By.ID, "user_id")
+        user_id_element.send_keys(os.getenv("SONGDO_OK_POS_ID"))
 
         # 비밀번호 입력
-        user_pw_element = driver.find_element(
-            By.CSS_SELECTOR, "#user_pwd"
-        )
-
-        user_pw_element.send_keys(
-            os.getenv("SONGDO_OK_POS_PW")
-        )
+        user_pw_element = driver.find_element(By.ID, "user_pwd")
+        user_pw_element.send_keys(os.getenv("SONGDO_OK_POS_PW"))
 
         # 로그인 버튼 클릭
         login_button = driver.find_element(
@@ -456,21 +445,80 @@ def main():
 
         login_button.click()
 
+        print("[INFO] 로그인 버튼 클릭 완료")
+
+        # 로그인 이후 화면 전환 대기
         time.sleep(5)
 
-        print("[INFO] OKPOS 로그인 진행 완료")
+        print("[DEBUG] 로그인 이후 URL:", driver.current_url)
+        print("[DEBUG] 로그인 이후 제목:", driver.title)
+
+        # 로그인 성공 여부 확인
+        if "/login/login_form.jsp" in driver.current_url:
+            print("[ERROR] OKPOS 로그인 실패 - 로그인 페이지에 머물러 있습니다.")
+            print("[DEBUG] 현재 페이지 HTML:")
+            print(driver.page_source[:10000])
+            raise Exception("OKPOS 로그인 실패")
+
+        print("[INFO] OKPOS 로그인 페이지 이탈 확인")
         
-        # ✅ 팝업 전부 닫기
+        # ========================================================
+        # 로그인 이후 화면 및 프레임 확인
+        # ========================================================
+
         close_okpos_popup(driver)
 
-        # 즐겨찾기 → 일별종합
-        top_menu = WebDriverWait(driver, TIMEOUT).until(
-            EC.presence_of_element_located(
-                (By.CSS_SELECTOR, "#divTopFrameHead > div:nth-child(2) > div:nth-child(2)")
+        driver.switch_to.default_content()
+
+        print("========================================")
+        print("[DEBUG] 로그인 이후 화면 구조 확인")
+        print("[DEBUG] URL:", driver.current_url)
+        print("[DEBUG] TITLE:", driver.title)
+
+        # 현재 최상위 페이지 HTML 확인
+        print("[DEBUG] 최상위 페이지 HTML:")
+        print(driver.page_source[:12000])
+
+        # iframe 목록 확인
+        frames = driver.find_elements(By.TAG_NAME, "iframe")
+
+        print(f"[DEBUG] iframe 개수: {len(frames)}")
+
+        for i, frame in enumerate(frames):
+            print(
+                f"[DEBUG] iframe[{i}] "
+                f"id={frame.get_attribute('id')} "
+                f"name={frame.get_attribute('name')} "
+                f"src={frame.get_attribute('src')}"
             )
+
+        print("========================================")
+
+        # ========================================================
+        # 상단 메뉴 확인
+        # ========================================================
+
+        top_menu_selector = "#divTopFrameHead > div:nth-child(2) > div:nth-child(2)"
+
+        top_menu_elements = driver.find_elements(
+            By.CSS_SELECTOR,
+            top_menu_selector
         )
-        driver.execute_script("arguments[0].click();", top_menu)
-        time.sleep(3)
+
+        print(
+            "[DEBUG] 최상위 페이지 상단 메뉴 개수:",
+            len(top_menu_elements)
+        )
+
+        if top_menu_elements:
+            driver.execute_script(
+                "arguments[0].click();",
+                top_menu_elements[0]
+            )
+            print("[INFO] 상단 메뉴 클릭 완료")
+        else:
+            print("[WARN] 최상위 페이지에서 상단 메뉴를 찾지 못했습니다.")
+            
         driver.switch_to.default_content()
         WebDriverWait(driver, TIMEOUT).until(
             EC.frame_to_be_available_and_switch_to_it("MyMenuFrm")
