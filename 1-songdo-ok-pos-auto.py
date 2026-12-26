@@ -401,7 +401,6 @@ def main():
         print("[INFO] 기존 Chrome 브라우저 연결 완료")
         print("[DEBUG] 현재 URL:", driver.current_url)
         print("[DEBUG] 현재 제목:", driver.title)
-        )
 
         driver.set_page_load_timeout(120)
 
