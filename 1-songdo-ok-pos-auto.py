@@ -433,68 +433,101 @@ def main():
         print("========== 클릭 전 ==========")
         check_login_image(driver)
         # ========================================================
-        # OKPOS 이미지 로딩 오류 진단
+        # OKPOS 이미지 네트워크 진단
         # ========================================================
 
         import json
         from urllib.parse import urlsplit
 
-        print("========================================")
-        print("[DEBUG] 이미지 네트워크 응답 확인")
-
         image_requests = {}
 
-        logs = driver.get_log("performance")
+        def check_image_network(driver, stage):
 
-        for entry in logs:
-            message = json.loads(entry["message"])["message"]
+            print("========================================")
+            print(f"[DEBUG] 이미지 네트워크 진단 - {stage}")
 
-            method = message.get("method", "")
-            params = message.get("params", {})
-            request_id = params.get("requestId")
+            logs = driver.get_log("performance")
 
-            if method == "Network.requestWillBeSent":
-                request = params.get("request", {})
-                path = urlsplit(request.get("url", "")).path
+            print("[DEBUG] 전체 네트워크 로그 개수:", len(logs))
 
-                if path.startswith("/image/login/"):
-                    image_requests[request_id] = {
-                        "path": path,
-                        "status": "응답 대기",
-                        "mime": "",
-                        "error": ""
-                    }
+            for entry in logs:
 
-            elif method == "Network.responseReceived":
-                if request_id in image_requests:
+                message = json.loads(
+                    entry["message"]
+                )["message"]
+
+                method = message.get("method", "")
+                params = message.get("params", {})
+                request_id = params.get("requestId")
+
+                if method == "Network.requestWillBeSent":
+
+                    request = params.get("request", {})
+                    path = urlsplit(request.get("url", "")).path
+
+                    if path.startswith("/image/login/"):
+
+                        image_requests[request_id] = {
+                            "path": path,
+                            "status": "응답 대기",
+                            "mime": "",
+                            "error": "",
+                            "finished": False
+                        }
+
+                elif method == "Network.responseReceived":
+
                     response = params.get("response", {})
+                    path = urlsplit(response.get("url", "")).path
 
-                    image_requests[request_id]["status"] = (
-                        response.get("status")
-                    )
+                    if path.startswith("/image/login/"):
 
-                    image_requests[request_id]["mime"] = (
-                        response.get("mimeType", "")
-                    )
+                        if request_id not in image_requests:
 
-            elif method == "Network.loadingFailed":
-                if request_id in image_requests:
-                    image_requests[request_id]["error"] = (
-                        params.get("errorText", "")
-                    )
+                            image_requests[request_id] = {
+                                "path": path,
+                                "status": "응답 대기",
+                                "mime": "",
+                                "error": "",
+                                "finished": False
+                            }
 
-        for info in image_requests.values():
+                        image_requests[request_id]["status"] = (
+                            response.get("status")
+                        )
 
-            print("----------------------------------------")
-            print("[IMAGE] 경로:", info["path"])
-            print("[IMAGE] HTTP 상태:", info["status"])
-            print("[IMAGE] 응답 형식:", info["mime"])
-            print("[IMAGE] 오류:", info["error"])
+                        image_requests[request_id]["mime"] = (
+                            response.get("mimeType", "")
+                        )
 
-        if not image_requests:
-            print("[WARN] 로그인 이미지 요청 기록 없음")
+                elif method == "Network.loadingFinished":
 
-        print("========================================")
+                    if request_id in image_requests:
+                        image_requests[request_id]["finished"] = True
+
+                elif method == "Network.loadingFailed":
+
+                    if request_id in image_requests:
+                        image_requests[request_id]["error"] = (
+                            params.get("errorText", "")
+                        )
+
+            if not image_requests:
+                print("[WARN] 로그인 이미지 요청 기록 없음")
+
+            for info in image_requests.values():
+
+                print("----------------------------------------")
+                print("[IMAGE] 경로:", info["path"])
+                print("[IMAGE] HTTP 상태:", info["status"])
+                print("[IMAGE] 응답 형식:", info["mime"])
+                print("[IMAGE] 로딩 완료:", info["finished"])
+                print("[IMAGE] 오류:", info["error"])
+
+            print("========================================")
+
+        # 클릭 전 네트워크 로그 확인
+        check_image_network(driver, "클릭 전")
         # 기존 로그인 버튼 찾기
         login_button = WebDriverWait(driver, 10).until(
             EC.element_to_be_clickable((
@@ -503,14 +536,43 @@ def main():
             ))
         )
 
+        # ========================================================
+        # 로그인 버튼 클릭
+        # ========================================================
+
+        print("[INFO] 로그인 버튼 클릭 시작")
+
         login_button.click()
+
+        print("[INFO] 로그인 버튼 클릭 완료")
+
+        # ========================================================
+        # 클릭 직후 이미지 네트워크 확인
+        # ========================================================
+
+        check_image_network(driver, "클릭 직후")
 
         time.sleep(3)
 
-        print("========== 클릭 후 ==========")
-        check_login_image(driver)        
-        
+        # ========================================================
+        # 클릭 3초 후 이미지 상태 확인
+        # ========================================================
+
+        print("========== 클릭 3초 후 ==========")
+
+        check_login_image(driver)
+        check_image_network(driver, "클릭 3초 후")
+
         time.sleep(5)
+
+        # ========================================================
+        # 클릭 8초 후 이미지 상태 확인
+        # ========================================================
+
+        print("========== 클릭 8초 후 ==========")
+
+        check_login_image(driver)
+        check_image_network(driver, "클릭 8초 후")
         
         # ========================================================
         # 로그인 성공 여부 진단
@@ -606,6 +668,7 @@ def main():
 
     except Exception:
         traceback.print_exc()
+        raise
 
     finally:
         if driver:
