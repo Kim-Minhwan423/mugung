@@ -396,8 +396,68 @@ def main():
         driver.find_element(By.ID, "user_pwd").send_keys(os.getenv("SONGDO_OK_POS_PW"))
         driver.find_element(By.CSS_SELECTOR, "#loginForm > div:nth-child(4) > div:nth-child(5) > img").click()
         time.sleep(5)
+        
+        # ========================================================
+        # 로그인 성공 여부 진단
+        # ========================================================
 
-        # ✅ 팝업 전부 닫기
+        driver.switch_to.default_content()
+
+        print("========================================")
+        print("[DEBUG] 현재 URL:", driver.current_url)
+        print("[DEBUG] 현재 제목:", driver.title)
+        print("[DEBUG] 열린 창 개수:", len(driver.window_handles))
+
+        print("[DEBUG] 로그인 입력창:",
+              len(driver.find_elements(By.ID, "user_id")))
+
+        print("[DEBUG] 상단 메뉴:",
+              len(driver.find_elements(By.ID, "divTopFrameHead")))
+
+        print("[DEBUG] MyMenuFrm:",
+              len(driver.find_elements(By.ID, "MyMenuFrm")))
+
+        print("[DEBUG] MainFrm:",
+              len(driver.find_elements(By.ID, "MainFrm")))
+
+        frames = driver.find_elements(By.TAG_NAME, "iframe")
+
+        for i, frame in enumerate(frames):
+            print(
+                f"[DEBUG] iframe[{i}] "
+                f"id={frame.get_attribute('id')}"
+            )
+
+        # 로그인 응답 확인
+        login_frames = driver.find_elements(
+            By.ID, "LoginActionFrame"
+        )
+
+        if login_frames:
+            try:
+                driver.switch_to.frame(login_frames[0])
+
+                result_title = driver.execute_script(
+                    "return document.title;"
+                )
+
+                result_html = driver.page_source
+
+                print("[DEBUG] 로그인 응답 제목:", result_title)
+
+                if (
+                    "Sorry, you have been blocked" in result_html
+                    or "Attention Required! | Cloudflare" in result_title
+                ):
+                    raise RuntimeError(
+                        "Cloudflare 로그인 요청 차단 확인"
+                    )
+
+            finally:
+                driver.switch_to.default_content()
+
+        print("========================================")
+
         close_okpos_popup(driver)
 
         # 즐겨찾기 → 일별종합
