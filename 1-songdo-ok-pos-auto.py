@@ -369,30 +369,40 @@ def main():
         sheet_report = spreadsheet.worksheet("송도")
         sheet_inventory = spreadsheet.worksheet("재고")
 
+
         # ========================================================
         # Chrome 드라이버 초기화
         # ========================================================
 
         options = webdriver.ChromeOptions()
 
-        options.add_argument("--disable-gpu")
-        options.add_argument("--window-size=1720,1080")
-        options.add_argument("--disable-popup-blocking")
-        options.add_argument("--no-first-run")
-        options.add_argument("--no-default-browser-check")
-
-        options.page_load_strategy = "eager"
-
+        # Chrome 실행 파일
         options.binary_location = (
             r"C:\Program Files\Google\Chrome\Application\chrome.exe"
         )
 
-        # 전용 프로필
+        # 브라우저 창 크기
+        options.add_argument("--window-size=1720,1080")
+
+        # 그래픽 관련 안정성
+        options.add_argument("--disable-gpu")
+
+        # Chrome 최초 실행 안내 비활성화
+        options.add_argument("--no-first-run")
+        options.add_argument("--no-default-browser-check")
+
+        # 팝업 차단 설정
+        options.add_argument("--disable-popup-blocking")
+
+        # OKPOS 전용 프로필
         options.add_argument(
             r"--user-data-dir=C:\OKPOS-Automation-Profile"
         )
 
-        # Chrome은 반드시 한 번만 실행
+        # 페이지 로딩 전략
+        options.page_load_strategy = "eager"
+
+        # ChromeDriver 실행
         driver = webdriver.Chrome(
             service=ChromeService(
                 ChromeDriverManager().install()
@@ -403,12 +413,19 @@ def main():
         driver.set_page_load_timeout(120)
 
         print("[SUCCESS] OKPOS 자동화 Chrome 실행 완료")
+
         print(
             "[DEBUG] Chrome 버전:",
             driver.capabilities.get("browserVersion")
         )
 
+        print(
+            "[DEBUG] ChromeDriver 버전:",
+            driver.capabilities.get("chrome", {}).get("chromedriverVersion")
+        )
+
         print("[DEBUG] 현재 URL:", driver.current_url)
+
 
         # ========================================================
         # OKPOS 로그인 페이지 접속
