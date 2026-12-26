@@ -368,6 +368,7 @@ def main():
 
         sheet_report = spreadsheet.worksheet("송도")
         sheet_inventory = spreadsheet.worksheet("재고")
+
         # ========================================================
         # Chrome 드라이버 초기화
         # ========================================================
@@ -377,6 +378,8 @@ def main():
         options.add_argument("--disable-gpu")
         options.add_argument("--window-size=1720,1080")
         options.add_argument("--disable-popup-blocking")
+        options.add_argument("--no-first-run")
+        options.add_argument("--no-default-browser-check")
 
         options.page_load_strategy = "eager"
 
@@ -384,11 +387,12 @@ def main():
             r"C:\Program Files\Google\Chrome\Application\chrome.exe"
         )
 
-        # 전용 프로필 사용
+        # 전용 프로필
         options.add_argument(
             r"--user-data-dir=C:\OKPOS-Automation-Profile"
         )
 
+        # Chrome은 반드시 한 번만 실행
         driver = webdriver.Chrome(
             service=ChromeService(
                 ChromeDriverManager().install()
@@ -398,28 +402,25 @@ def main():
 
         driver.set_page_load_timeout(120)
 
-        print("[INFO] OKPOS 자동화 Chrome 실행 완료")
-        print("[DEBUG] Chrome 버전:", driver.capabilities.get("browserVersion"))
-        print("[DEBUG] 현재 URL:", driver.current_url)
-
-        driver = webdriver.Chrome(
-            service=ChromeService(ChromeDriverManager().install()),
-            options=options
+        print("[SUCCESS] OKPOS 자동화 Chrome 실행 완료")
+        print(
+            "[DEBUG] Chrome 버전:",
+            driver.capabilities.get("browserVersion")
         )
 
-        driver.set_page_load_timeout(120)
-
-        print("[INFO] 기존 Chrome 브라우저 연결 완료")
         print("[DEBUG] 현재 URL:", driver.current_url)
-        print("[DEBUG] 현재 제목:", driver.title)
 
-        driver.set_page_load_timeout(120)
+        # ========================================================
+        # OKPOS 로그인 페이지 접속
+        # ========================================================
 
         try:
-            driver.get("https://okasp.okpos.co.kr/login/login_form.jsp")
+            driver.get(
+                "https://okasp.okpos.co.kr/login/login_form.jsp"
+            )
+
         except Exception:
             print("[WARN] 페이지 로드 타임아웃, DOM 기준 진행")
-
         # ========================================================
         # 로그인 페이지 상태 확인
         # ========================================================
