@@ -391,8 +391,18 @@ def main():
         options.add_argument("--no-first-run")
         options.add_argument("--no-default-browser-check")
 
-        # 팝업 차단 설정
+        # ========================================================
+        # 팝업 허용 설정
+        # ========================================================
+
         options.add_argument("--disable-popup-blocking")
+
+        options.add_experimental_option(
+            "prefs",
+            {
+                "profile.default_content_setting_values.popups": 1
+            }
+        )
 
         # 페이지 로딩 전략
         options.page_load_strategy = "eager"
@@ -513,6 +523,32 @@ def main():
 
         print("[SUCCESS] OKPOS 로그인 페이지 정상 접속")
 
+        # ========================================================
+        # OKPOS 자체 팝업 허용 여부 확인
+        # ========================================================
+
+        time.sleep(2)
+
+        popup_status = driver.execute_script("""
+            return {
+                checkPopAccept: window.checkPopAccept,
+                popupFunction: typeof window.open,
+                popupBlocked: window.checkPopAccept === false
+            };
+        """)
+
+        print("========================================")
+        print("[DEBUG] OKPOS 팝업 허용 상태")
+        print("[DEBUG] 팝업 허용 여부:", popup_status)
+
+        if popup_status["checkPopAccept"] is False:
+            raise Exception(
+                "OKPOS 자체 팝업 테스트 실패. 팝업 허용 설정을 확인하세요."
+            )
+
+        print("[SUCCESS] OKPOS 팝업 허용 확인")
+        print("========================================")
+
         # 환경변수 확인
         okpos_id = os.getenv("SONGDO_OK_POS_ID")
         okpos_pw = os.getenv("SONGDO_OK_POS_PW")
@@ -599,21 +635,18 @@ def main():
         print("[DEBUG] 로그인 버튼 HTML:")
         print(login_button.get_attribute("outerHTML"))
 
-        # 4. 로그인 요청
-        #login_button.click()
-
+        time.sleep(20)
         # ========================================================
-        # 수동 로그인 테스트
+        # 로그인 버튼 클릭
         # ========================================================
 
-        print("[TEST] 브라우저에서 아이디와 비밀번호가 입력되었는지 확인하세요.")
-        print("[TEST] 로그인 버튼을 직접 마우스로 클릭하세요.")
+        print("[INFO] 로그인 버튼 클릭 시작")
 
-        input("직접 클릭한 후 터미널에서 Enter를 누르세요...")
+        login_button.click()
 
-        # 수동 클릭 테스트이므로 login_button.click()은 실행하지 않습니다.
+        print("[SUCCESS] 로그인 버튼 클릭 완료")
 
-        print("[INFO] 로그인 버튼 클릭 완료")
+        time.sleep(5)
 
         # 5. 서버 응답 대기
         time.sleep(5)
