@@ -377,11 +377,6 @@ def main():
         
         # 🔥 렌더링 안정화 핵심 옵션
         options.page_load_strategy = "eager"
-        options.add_argument("--disable-features=VizDisplayCompositor")
-        options.add_argument("--disable-software-rasterizer")
-        options.add_argument("--disable-extensions")
-        options.add_argument("--disable-infobars")
-        options.add_argument("--blink-settings=imagesEnabled=false")
 
         options.binary_location = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
