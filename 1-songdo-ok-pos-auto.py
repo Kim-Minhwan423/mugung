@@ -590,10 +590,71 @@ def main():
                 "Cloudflare에서 OKPOS 로그인 요청을 차단했습니다."
             )
 
-        # 8. 로그인 성공 여부 확인
+        # ========================================================
+        # 로그인 응답 iframe 확인
+        # ========================================================
+
+        print("========================================")
+        print("[DEBUG] LoginActionFrame 응답 확인")
+
+        driver.switch_to.default_content()
+
         try:
 
             WebDriverWait(driver, 15).until(
+                EC.presence_of_element_located(
+                    (By.ID, "LoginActionFrame")
+                )
+            )
+
+            driver.switch_to.frame("LoginActionFrame")
+
+            time.sleep(3)
+
+            print("[DEBUG] 로그인 응답 URL:")
+            print(
+                driver.execute_script(
+                    "return window.location.href;"
+                )
+            )
+
+            print("[DEBUG] 로그인 응답 제목:")
+            print(driver.title)
+
+            print("[DEBUG] 로그인 응답 본문:")
+            print(
+                driver.find_element(
+                    By.TAG_NAME, "body"
+                ).text[:5000]
+            )
+
+            print("[DEBUG] 로그인 응답 HTML:")
+            print(driver.page_source[:10000])
+
+        except Exception as e:
+
+            print(
+                "[ERROR] 로그인 iframe 확인 실패:",
+                str(e)
+            )
+
+        finally:
+
+            driver.switch_to.default_content()
+
+        # ========================================================
+        # 최상위 화면 로그인 성공 여부 확인
+        # ========================================================
+
+        print("========================================")
+        print("[DEBUG] 최상위 화면 확인")
+
+        print("[DEBUG] 현재 URL:", driver.current_url)
+        print("[DEBUG] 현재 제목:", driver.title)
+
+        try:
+
+            WebDriverWait(driver, 10).until(
                 EC.presence_of_element_located(
                     (By.ID, "MyMenuFrm")
                 )
@@ -603,11 +664,14 @@ def main():
 
         except Exception:
 
+            print("[ERROR] MyMenuFrm을 찾지 못했습니다.")
+
             raise Exception(
-                "로그인 후 MyMenuFrm이 나타나지 않았습니다. "
-                "위 DEBUG 로그를 확인해 주세요."
+                "OKPOS 로그인 응답을 확인해야 합니다. "
+                "위 LoginActionFrame DEBUG 내용을 확인해 주세요."
             )
 
+        print("========================================")
         # ========================================================
         # 로그인 이후 화면 및 프레임 확인
         # ========================================================
