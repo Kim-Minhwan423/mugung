@@ -381,8 +381,6 @@ def main():
         options.add_argument("--disable-software-rasterizer")
         options.add_argument("--disable-extensions")
         options.add_argument("--disable-infobars")
-        options.add_argument("--blink-settings=imagesEnabled=false")
-
         options.binary_location = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
         driver = webdriver.Chrome(
