@@ -394,11 +394,6 @@ def main():
         # 팝업 차단 설정
         options.add_argument("--disable-popup-blocking")
 
-        # OKPOS 전용 프로필
-        options.add_argument(
-            r"--user-data-dir=C:\OKPOS-Automation-Profile"
-        )
-
         # 페이지 로딩 전략
         options.page_load_strategy = "eager"
 
