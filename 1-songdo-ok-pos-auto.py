@@ -438,7 +438,7 @@ def main():
 
         try:
             driver.get(
-                "https://okasp.okpos.co.kr/login/login_form.jsp"
+                "https://asp.netusys.com/login/login_form.jsp"
             )
 
         except Exception:
@@ -635,7 +635,6 @@ def main():
         print("[DEBUG] 로그인 버튼 HTML:")
         print(login_button.get_attribute("outerHTML"))
 
-        time.sleep(20)
         # ========================================================
         # 로그인 버튼 클릭
         # ========================================================
