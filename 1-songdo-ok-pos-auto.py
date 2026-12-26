@@ -446,12 +446,60 @@ def main():
 
         driver.switch_to.default_content()
 
-        # 로그인 페이지 로딩 대기
+        # ========================================================
+        # OKPOS 페이지 접속 및 Cloudflare 차단 확인
+        # ========================================================
+
+        WebDriverWait(driver, 20).until(
+            lambda d: d.execute_script(
+                "return document.readyState"
+            ) in ["interactive", "complete"]
+        )
+
+        page_title = driver.title
+        page_source = driver.page_source
+
+        if (
+            "Attention Required" in page_title
+            or "Sorry, you have been blocked" in page_source
+            or "Please enable cookies" in page_source
+        ):
+
+            import re
+
+            ray_match = re.search(
+                r"Cloudflare Ray ID:\s*</span>\s*"
+                r"<strong[^>]*>(.*?)</strong>",
+                page_source,
+                re.DOTALL
+            )
+
+            ray_id = (
+                ray_match.group(1).strip()
+                if ray_match
+                else "확인 불가"
+            )
+
+            print("[ERROR] Cloudflare 접속 차단")
+            print("[DEBUG] 페이지 제목:", page_title)
+            print("[DEBUG] Ray ID:", ray_id)
+
+            raise Exception(
+                "Cloudflare가 OKPOS 접속을 차단했습니다. "
+                "로그인 자동화를 진행할 수 없습니다."
+            )
+
+        # ========================================================
+        # 로그인 페이지 정상 확인
+        # ========================================================
+
         WebDriverWait(driver, 20).until(
             EC.visibility_of_element_located(
                 (By.ID, "user_id")
             )
         )
+
+        print("[SUCCESS] OKPOS 로그인 페이지 정상 접속")
 
         # 환경변수 확인
         okpos_id = os.getenv("SONGDO_OK_POS_ID")
