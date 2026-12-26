@@ -440,7 +440,9 @@ def main():
         time.sleep(3)
 
         print("========== 클릭 후 ==========")
-        check_login_image(driver)        time.sleep(5)
+        check_login_image(driver)        
+        
+        time.sleep(5)
         
         # ========================================================
         # 로그인 성공 여부 진단
