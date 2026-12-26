@@ -364,7 +364,13 @@ def main():
         sheet_report = spreadsheet.worksheet("송도")
         sheet_inventory = spreadsheet.worksheet("재고")
         options = webdriver.ChromeOptions()
-
+        # 네트워크 요청 및 응답 진단
+        options.set_capability(
+            "goog:loggingPrefs",
+            {
+                "performance": "ALL"
+            }
+        )
         #options.add_argument("--headless=new")
         options.add_argument("--disable-gpu")
         options.add_argument("--window-size=1720,1080")
@@ -426,7 +432,69 @@ def main():
 
         print("========== 클릭 전 ==========")
         check_login_image(driver)
+        # ========================================================
+        # OKPOS 이미지 로딩 오류 진단
+        # ========================================================
 
+        import json
+        from urllib.parse import urlsplit
+
+        print("========================================")
+        print("[DEBUG] 이미지 네트워크 응답 확인")
+
+        image_requests = {}
+
+        logs = driver.get_log("performance")
+
+        for entry in logs:
+            message = json.loads(entry["message"])["message"]
+
+            method = message.get("method", "")
+            params = message.get("params", {})
+            request_id = params.get("requestId")
+
+            if method == "Network.requestWillBeSent":
+                request = params.get("request", {})
+                path = urlsplit(request.get("url", "")).path
+
+                if path.startswith("/image/login/"):
+                    image_requests[request_id] = {
+                        "path": path,
+                        "status": "응답 대기",
+                        "mime": "",
+                        "error": ""
+                    }
+
+            elif method == "Network.responseReceived":
+                if request_id in image_requests:
+                    response = params.get("response", {})
+
+                    image_requests[request_id]["status"] = (
+                        response.get("status")
+                    )
+
+                    image_requests[request_id]["mime"] = (
+                        response.get("mimeType", "")
+                    )
+
+            elif method == "Network.loadingFailed":
+                if request_id in image_requests:
+                    image_requests[request_id]["error"] = (
+                        params.get("errorText", "")
+                    )
+
+        for info in image_requests.values():
+
+            print("----------------------------------------")
+            print("[IMAGE] 경로:", info["path"])
+            print("[IMAGE] HTTP 상태:", info["status"])
+            print("[IMAGE] 응답 형식:", info["mime"])
+            print("[IMAGE] 오류:", info["error"])
+
+        if not image_requests:
+            print("[WARN] 로그인 이미지 요청 기록 없음")
+
+        print("========================================")
         # 기존 로그인 버튼 찾기
         login_button = WebDriverWait(driver, 10).until(
             EC.element_to_be_clickable((
