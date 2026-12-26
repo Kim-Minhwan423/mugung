@@ -368,28 +368,39 @@ def main():
 
         sheet_report = spreadsheet.worksheet("송도")
         sheet_inventory = spreadsheet.worksheet("재고")
+        # ========================================================
+        # Chrome 드라이버 초기화
+        # ========================================================
+
         options = webdriver.ChromeOptions()
 
-        #options.add_argument("--headless=new")
         options.add_argument("--disable-gpu")
         options.add_argument("--window-size=1720,1080")
         options.add_argument("--disable-popup-blocking")
-        
-        # 🔥 렌더링 안정화 핵심 옵션
+
         options.page_load_strategy = "eager"
 
-        options.binary_location = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-
-        # ========================================================
-        # 이미 실행 중인 Chrome에 연결
-        # ========================================================
-
-        options = webdriver.ChromeOptions()
-
-        options.add_experimental_option(
-            "debuggerAddress",
-            "127.0.0.1:9222"
+        options.binary_location = (
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe"
         )
+
+        # 전용 프로필 사용
+        options.add_argument(
+            r"--user-data-dir=C:\OKPOS-Automation-Profile"
+        )
+
+        driver = webdriver.Chrome(
+            service=ChromeService(
+                ChromeDriverManager().install()
+            ),
+            options=options
+        )
+
+        driver.set_page_load_timeout(120)
+
+        print("[INFO] OKPOS 자동화 Chrome 실행 완료")
+        print("[DEBUG] Chrome 버전:", driver.capabilities.get("browserVersion"))
+        print("[DEBUG] 현재 URL:", driver.current_url)
 
         driver = webdriver.Chrome(
             service=ChromeService(ChromeDriverManager().install()),
@@ -491,6 +502,7 @@ def main():
 
         print("========================================")
 
+
         # ========================================================
         # OKPOS 로그인 버튼 클릭 및 결과 확인
         # ========================================================
@@ -515,7 +527,7 @@ def main():
         if not submit_function_exists:
             raise Exception("로그인 함수 doSubmit()을 찾을 수 없습니다.")
 
-        # 3. 실제 로그인 버튼 찾기
+        # 3. 로그인 버튼 찾기
         login_button = WebDriverWait(driver, TIMEOUT).until(
             EC.element_to_be_clickable((
                 By.XPATH,
@@ -526,58 +538,60 @@ def main():
         print("[DEBUG] 로그인 버튼 HTML:")
         print(login_button.get_attribute("outerHTML"))
 
-        # 4. 로그인 버튼 클릭
+        # 4. 로그인 요청
         login_button.click()
 
         print("[INFO] 로그인 버튼 클릭 완료")
 
-        # 5. 로그인 결과 iframe 대기
-        driver.switch_to.default_content()
-
-        WebDriverWait(driver, 20).until(
-            EC.presence_of_element_located(
-                (By.ID, "LoginActionFrame")
-            )
-        )
-
-        driver.switch_to.frame("LoginActionFrame")
-
+        # 5. 서버 응답 대기
         time.sleep(5)
 
-        # 6. 서버 응답 확인
-        result_url = driver.execute_script(
-            "return window.location.href;"
-        )
-
-        result_title = driver.title
-
-        result_text = driver.execute_script(
-            "return document.body ? document.body.innerText : '';"
-        )
+        driver.switch_to.default_content()
 
         print("========================================")
-        print("[DEBUG] OKPOS 로그인 서버 응답")
-        print("[DEBUG] 결과 URL:", result_url)
-        print("[DEBUG] 결과 제목:", result_title)
-        print("[DEBUG] 결과 내용:")
-        print(result_text[:10000])
+        print("[DEBUG] 로그인 요청 이후 상태")
+
+        print("[DEBUG] 현재 URL:", driver.current_url)
+        print("[DEBUG] 현재 제목:", driver.title)
+
+        print("[DEBUG] 최상위 페이지 내용:")
+        print(driver.find_element(
+            By.TAG_NAME, "body"
+        ).text[:5000])
+
+        # 6. 로그인 결과 iframe 확인
+        frames = driver.find_elements(
+            By.TAG_NAME, "iframe"
+        )
+
+        print("[DEBUG] iframe 개수:", len(frames))
+
+        for i, frame in enumerate(frames):
+
+            print(
+                f"[DEBUG] iframe[{i}] "
+                f"id={frame.get_attribute('id')} "
+                f"name={frame.get_attribute('name')} "
+                f"src={frame.get_attribute('src')}"
+            )
+
         print("========================================")
 
         # 7. Cloudflare 차단 여부 확인
+        page_text = driver.page_source
+
         if (
-            "Cloudflare" in result_title
-            or "Sorry, you have been blocked" in result_text
-            or "Attention Required" in result_text
+            "Sorry, you have been blocked" in page_text
+            or "Attention Required" in page_text
+            or "Please enable cookies" in page_text
         ):
             raise Exception(
                 "Cloudflare에서 OKPOS 로그인 요청을 차단했습니다."
             )
 
-        # 8. 최상위 페이지로 복귀
-        driver.switch_to.default_content()
-
-        # 9. 실제 로그인 성공 여부 확인
+        # 8. 로그인 성공 여부 확인
         try:
+
             WebDriverWait(driver, 15).until(
                 EC.presence_of_element_located(
                     (By.ID, "MyMenuFrm")
@@ -587,11 +601,12 @@ def main():
             print("[SUCCESS] OKPOS 로그인 성공")
 
         except Exception:
+
             raise Exception(
-                "로그인 응답은 받았지만 MyMenuFrm이 나타나지 않았습니다. "
-                "로그인 결과를 추가 확인해야 합니다."
+                "로그인 후 MyMenuFrm이 나타나지 않았습니다. "
+                "위 DEBUG 로그를 확인해 주세요."
             )
-            
+
         # ========================================================
         # 로그인 이후 화면 및 프레임 확인
         # ========================================================
@@ -605,16 +620,17 @@ def main():
         print("[DEBUG] URL:", driver.current_url)
         print("[DEBUG] TITLE:", driver.title)
 
-        # 현재 최상위 페이지 HTML 확인
         print("[DEBUG] 최상위 페이지 HTML:")
         print(driver.page_source[:12000])
 
-        # iframe 목록 확인
-        frames = driver.find_elements(By.TAG_NAME, "iframe")
+        frames = driver.find_elements(
+            By.TAG_NAME, "iframe"
+        )
 
-        print(f"[DEBUG] iframe 개수: {len(frames)}")
+        print("[DEBUG] iframe 개수:", len(frames))
 
         for i, frame in enumerate(frames):
+
             print(
                 f"[DEBUG] iframe[{i}] "
                 f"id={frame.get_attribute('id')} "
