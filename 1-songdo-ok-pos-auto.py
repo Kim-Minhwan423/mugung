@@ -475,17 +475,19 @@ def main():
         print("========================================")
 
         # ========================================================
-        # OKPOS 로그인 버튼 실행 및 결과 확인
+        # OKPOS 로그인 버튼 클릭 및 결과 확인
         # ========================================================
 
-        # 입력값 확인
+        driver.switch_to.default_content()
+
+        # 1. 입력값 확인
         print("[DEBUG] 입력된 아이디:",
               user_id_element.get_attribute("value"))
 
         print("[DEBUG] 비밀번호 입력 여부:",
               bool(user_pw_element.get_attribute("value")))
 
-        # doSubmit 함수 존재 여부 확인
+        # 2. 로그인 함수 확인
         submit_function_exists = driver.execute_script(
             "return typeof window.doSubmit === 'function';"
         )
@@ -496,53 +498,83 @@ def main():
         if not submit_function_exists:
             raise Exception("로그인 함수 doSubmit()을 찾을 수 없습니다.")
 
-        # 로그인 함수 직접 실행
-        driver.execute_script("window.doSubmit();")
+        # 3. 실제 로그인 버튼 찾기
+        login_button = WebDriverWait(driver, TIMEOUT).until(
+            EC.element_to_be_clickable((
+                By.XPATH,
+                "//form[@id='loginForm']//img[contains(@onclick, 'doSubmit')]"
+            ))
+        )
 
-        print("[INFO] doSubmit() 직접 실행 완료")
+        print("[DEBUG] 로그인 버튼 HTML:")
+        print(login_button.get_attribute("outerHTML"))
 
-        time.sleep(5)
+        # 4. 로그인 버튼 클릭
+        login_button.click()
 
-        # ========================================================
-        # 로그인 결과 iframe 확인
-        # ========================================================
+        print("[INFO] 로그인 버튼 클릭 완료")
 
+        # 5. 로그인 결과 iframe 대기
         driver.switch_to.default_content()
 
-        login_frame = WebDriverWait(driver, 20).until(
+        WebDriverWait(driver, 20).until(
             EC.presence_of_element_located(
                 (By.ID, "LoginActionFrame")
             )
         )
 
-        driver.switch_to.frame(login_frame)
+        driver.switch_to.frame("LoginActionFrame")
+
+        time.sleep(5)
+
+        # 6. 서버 응답 확인
+        result_url = driver.execute_script(
+            "return window.location.href;"
+        )
+
+        result_title = driver.title
+
+        result_text = driver.execute_script(
+            "return document.body ? document.body.innerText : '';"
+        )
 
         print("========================================")
-        print("[DEBUG] OKPOS 로그인 결과 확인")
-
-        print("[DEBUG] 결과 iframe URL:",
-              driver.execute_script("return window.location.href;"))
-
-        print("[DEBUG] 결과 iframe 제목:",
-              driver.execute_script("return document.title;"))
-
-        print("[DEBUG] 결과 iframe 본문:")
-
-        print(driver.execute_script(
-            "return document.body ? document.body.innerText : 'BODY 없음';"
-        )[:10000])
-
-        print("[DEBUG] 결과 iframe HTML:")
-        print(driver.page_source[:10000])
-
+        print("[DEBUG] OKPOS 로그인 서버 응답")
+        print("[DEBUG] 결과 URL:", result_url)
+        print("[DEBUG] 결과 제목:", result_title)
+        print("[DEBUG] 결과 내용:")
+        print(result_text[:10000])
         print("========================================")
 
-        # 최상위 페이지로 복귀
+        # 7. Cloudflare 차단 여부 확인
+        if (
+            "Cloudflare" in result_title
+            or "Sorry, you have been blocked" in result_text
+            or "Attention Required" in result_text
+        ):
+            raise Exception(
+                "Cloudflare에서 OKPOS 로그인 요청을 차단했습니다."
+            )
+
+        # 8. 최상위 페이지로 복귀
         driver.switch_to.default_content()
 
-        print("[INFO] 로그인 결과 확인 완료")
+        # 9. 실제 로그인 성공 여부 확인
+        try:
+            WebDriverWait(driver, 15).until(
+                EC.presence_of_element_located(
+                    (By.ID, "MyMenuFrm")
+                )
+            )
 
-        
+            print("[SUCCESS] OKPOS 로그인 성공")
+
+        except Exception:
+            raise Exception(
+                "로그인 응답은 받았지만 MyMenuFrm이 나타나지 않았습니다. "
+                "로그인 결과를 추가 확인해야 합니다."
+            )
+            
         # ========================================================
         # 로그인 이후 화면 및 프레임 확인
         # ========================================================
