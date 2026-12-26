@@ -380,9 +380,27 @@ def main():
 
         options.binary_location = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
+        # ========================================================
+        # 이미 실행 중인 Chrome에 연결
+        # ========================================================
+
+        options = webdriver.ChromeOptions()
+
+        options.add_experimental_option(
+            "debuggerAddress",
+            "127.0.0.1:9222"
+        )
+
         driver = webdriver.Chrome(
             service=ChromeService(ChromeDriverManager().install()),
             options=options
+        )
+
+        driver.set_page_load_timeout(120)
+
+        print("[INFO] 기존 Chrome 브라우저 연결 완료")
+        print("[DEBUG] 현재 URL:", driver.current_url)
+        print("[DEBUG] 현재 제목:", driver.title)
         )
 
         driver.set_page_load_timeout(120)
