@@ -363,20 +363,9 @@ def main():
 
         sheet_report = spreadsheet.worksheet("송도")
         sheet_inventory = spreadsheet.worksheet("재고")
-        options = webdriver.ChromeOptions()
-        # 네트워크 요청 및 응답 진단
-        options.set_capability(
-            "goog:loggingPrefs",
-            {
-                "performance": "ALL"
-            }
-        )
-        #options.add_argument("--headless=new")
-        options.add_argument("--window-size=1720,1080")
 
-        # 🔥 렌더링 안정화 핵심 옵션
-        options.page_load_strategy = "eager"
-        options.add_argument("--disable-extensions")
+        # Chrome 실행 파일만 지정하고 나머지는 Selenium 기본 설정 사용
+        options = webdriver.ChromeOptions()
         options.binary_location = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
         driver = webdriver.Chrome(
@@ -394,134 +383,7 @@ def main():
         WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.ID, "user_id")))
         driver.find_element(By.ID, "user_id").send_keys(os.getenv("SONGDO_OK_POS_ID"))
         driver.find_element(By.ID, "user_pwd").send_keys(os.getenv("SONGDO_OK_POS_PW"))
-        # ========================================================
-        # 로그인 이미지 상태 진단
-        # ========================================================
 
-        def check_login_image(driver):
-            images = driver.find_elements(
-                By.CSS_SELECTOR, "#loginForm img"
-            )
-
-            print("[DEBUG] 로그인 폼 이미지 개수:", len(images))
-
-            for i, img in enumerate(images):
-                info = driver.execute_script("""
-                    const img = arguments[0];
-                    const rect = img.getBoundingClientRect();
-
-                    return {
-                        src: img.getAttribute('src'),
-                        loaded: img.complete,
-                        naturalWidth: img.naturalWidth,
-                        width: rect.width,
-                        height: rect.height,
-                        display: getComputedStyle(img).display,
-                        visibility: getComputedStyle(img).visibility,
-                        onclick: img.getAttribute('onclick')
-                    };
-                """, img)
-
-                print(f"[DEBUG] 이미지[{i}]:", info)
-
-        print("========== 클릭 전 ==========")
-        check_login_image(driver)
-        # ========================================================
-        # OKPOS 이미지 네트워크 진단
-        # ========================================================
-
-        import json
-        from urllib.parse import urlsplit
-
-        image_requests = {}
-
-        def check_image_network(driver, stage):
-
-            print("========================================")
-            print(f"[DEBUG] 이미지 네트워크 진단 - {stage}")
-
-            logs = driver.get_log("performance")
-
-            print("[DEBUG] 전체 네트워크 로그 개수:", len(logs))
-
-            for entry in logs:
-
-                message = json.loads(
-                    entry["message"]
-                )["message"]
-
-                method = message.get("method", "")
-                params = message.get("params", {})
-                request_id = params.get("requestId")
-
-                if method == "Network.requestWillBeSent":
-
-                    request = params.get("request", {})
-                    path = urlsplit(request.get("url", "")).path
-
-                    if path.startswith("/image/login/"):
-
-                        image_requests[request_id] = {
-                            "path": path,
-                            "status": "응답 대기",
-                            "mime": "",
-                            "error": "",
-                            "finished": False
-                        }
-
-                elif method == "Network.responseReceived":
-
-                    response = params.get("response", {})
-                    path = urlsplit(response.get("url", "")).path
-
-                    if path.startswith("/image/login/"):
-
-                        if request_id not in image_requests:
-
-                            image_requests[request_id] = {
-                                "path": path,
-                                "status": "응답 대기",
-                                "mime": "",
-                                "error": "",
-                                "finished": False
-                            }
-
-                        image_requests[request_id]["status"] = (
-                            response.get("status")
-                        )
-
-                        image_requests[request_id]["mime"] = (
-                            response.get("mimeType", "")
-                        )
-
-                elif method == "Network.loadingFinished":
-
-                    if request_id in image_requests:
-                        image_requests[request_id]["finished"] = True
-
-                elif method == "Network.loadingFailed":
-
-                    if request_id in image_requests:
-                        image_requests[request_id]["error"] = (
-                            params.get("errorText", "")
-                        )
-
-            if not image_requests:
-                print("[WARN] 로그인 이미지 요청 기록 없음")
-
-            for info in image_requests.values():
-
-                print("----------------------------------------")
-                print("[IMAGE] 경로:", info["path"])
-                print("[IMAGE] HTTP 상태:", info["status"])
-                print("[IMAGE] 응답 형식:", info["mime"])
-                print("[IMAGE] 로딩 완료:", info["finished"])
-                print("[IMAGE] 오류:", info["error"])
-
-            print("========================================")
-
-        # 클릭 전 네트워크 로그 확인
-        check_image_network(driver, "클릭 전")
         # 기존 로그인 버튼 찾기
         login_button = WebDriverWait(driver, 10).until(
             EC.element_to_be_clickable((
@@ -540,34 +402,9 @@ def main():
 
         print("[INFO] 로그인 버튼 클릭 완료")
 
-        # ========================================================
-        # 클릭 직후 이미지 네트워크 확인
-        # ========================================================
+        # 기존 로그인 응답 대기 시간 유지
+        time.sleep(8)
 
-        check_image_network(driver, "클릭 직후")
-
-        time.sleep(3)
-
-        # ========================================================
-        # 클릭 3초 후 이미지 상태 확인
-        # ========================================================
-
-        print("========== 클릭 3초 후 ==========")
-
-        check_login_image(driver)
-        check_image_network(driver, "클릭 3초 후")
-
-        time.sleep(5)
-
-        # ========================================================
-        # 클릭 8초 후 이미지 상태 확인
-        # ========================================================
-
-        print("========== 클릭 8초 후 ==========")
-
-        check_login_image(driver)
-        check_image_network(driver, "클릭 8초 후")
-        
         # ========================================================
         # 로그인 성공 여부 진단
         # ========================================================
