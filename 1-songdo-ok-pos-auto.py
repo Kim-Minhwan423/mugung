@@ -394,8 +394,53 @@ def main():
         WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.ID, "user_id")))
         driver.find_element(By.ID, "user_id").send_keys(os.getenv("SONGDO_OK_POS_ID"))
         driver.find_element(By.ID, "user_pwd").send_keys(os.getenv("SONGDO_OK_POS_PW"))
-        driver.find_element(By.CSS_SELECTOR, "#loginForm > div:nth-child(4) > div:nth-child(5) > img").click()
-        time.sleep(5)
+        # ========================================================
+        # 로그인 이미지 상태 진단
+        # ========================================================
+
+        def check_login_image(driver):
+            images = driver.find_elements(
+                By.CSS_SELECTOR, "#loginForm img"
+            )
+
+            print("[DEBUG] 로그인 폼 이미지 개수:", len(images))
+
+            for i, img in enumerate(images):
+                info = driver.execute_script("""
+                    const img = arguments[0];
+                    const rect = img.getBoundingClientRect();
+
+                    return {
+                        src: img.getAttribute('src'),
+                        loaded: img.complete,
+                        naturalWidth: img.naturalWidth,
+                        width: rect.width,
+                        height: rect.height,
+                        display: getComputedStyle(img).display,
+                        visibility: getComputedStyle(img).visibility,
+                        onclick: img.getAttribute('onclick')
+                    };
+                """, img)
+
+                print(f"[DEBUG] 이미지[{i}]:", info)
+
+        print("========== 클릭 전 ==========")
+        check_login_image(driver)
+
+        # 기존 로그인 버튼 찾기
+        login_button = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((
+                By.CSS_SELECTOR,
+                "#loginForm > div:nth-child(4) > div:nth-child(5) > img"
+            ))
+        )
+
+        login_button.click()
+
+        time.sleep(3)
+
+        print("========== 클릭 후 ==========")
+        check_login_image(driver)        time.sleep(5)
         
         # ========================================================
         # 로그인 성공 여부 진단
