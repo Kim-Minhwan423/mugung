@@ -367,7 +367,24 @@ def main():
         driver = webdriver.Edge(options=options)
 
         driver.set_page_load_timeout(120)
+        
+        # ========================================================
+        # Microsoft Edge 실행 환경 확인
+        # ========================================================
 
+        print("=" * 60)
+        print("[DEBUG] 브라우저:", driver.capabilities["browserName"])
+        print("[DEBUG] 버전:", driver.capabilities["browserVersion"])
+
+        print("[DEBUG] User-Agent:",
+              driver.execute_script("return navigator.userAgent;"))
+
+        print("[DEBUG] 언어:",
+              driver.execute_script("return navigator.languages;"))
+
+        print("[DEBUG] 창 크기:", driver.get_window_size())
+        print("=" * 60)
+        
         try:
             driver.get("https://okasp.okpos.co.kr/login/login_form.jsp")
         except Exception:
