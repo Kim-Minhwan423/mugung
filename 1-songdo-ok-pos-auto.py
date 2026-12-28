@@ -1,4 +1,4 @@
-"""송도 OKPOS. 기본은 조회만. 실제 시트 반영은 --write 사용."""
+"""송도 OKPOS. 기본은 샘플. collect로 조회하고 --write로 반영. review는 로컬 AI 요약."""
 import argparse
 import base64
 import json
@@ -6,7 +6,7 @@ import os
 import re
 import time
 from collections import Counter
-from playwright.sync_api import sync_playwright
+from pathlib import Path
 
 LOGIN = 'https://okasp.okpos.co.kr/login/login_form.jsp'
 TABLE = '//*[@id="mySheet1-table"]/tbody/tr[3]/td/div/div[1]/table/tbody'
@@ -152,15 +152,100 @@ def save(sales, items):
     book.values_batch_update({'valueInputOption': 'RAW', 'data': data})
     print('[INFO] 송도 및 재고 시트 반영 완료')
 
+
+def preview(sales, items):
+    labels = {'E33':'Total KRW', 'E3':'Card KRW', 'E5':'Cash KRW',
+              'E6':'Cash receipt KRW', 'D33':'Tables'}
+    rows = [(label, sales[key]) for key, label in labels.items()]
+    rows += [('Nonzero inventory cells', len(items))]
+    rows += sorted(items.items(), key=lambda pair: -pair[1])
+    if any(type(n) is not int for _, n in rows):
+        raise ValueError('정수 데이터만 허용')
+    if any(not re.fullmatch('[A-Z]{1,2}[0-9]{2}', cell) for cell in items):
+        raise ValueError('재고 셀 형식 오류')
+    return ('<!doctype html><meta charset=utf-8><title>Songdo</title>'
+            '<h1>Songdo OKPOS</h1><table>' +
+            ''.join(f'<tr><th>{label}</th><td>{n}</td></tr>' for label,n in rows)
+            + '</table>').encode()
+
+def review(sales, items):
+    import secrets
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.request import urlopen
+    for key in ('SONGDO_OK_POS_ID','SONGDO_OK_POS_PW','SERVICE_ACCOUNT_JSON_BASE64',
+                'BROWSER_USE_API_KEY','OPENAI_API_KEY'):
+        os.environ.pop(key, None)
+    os.environ.update(ANONYMIZED_TELEMETRY='false', BROWSER_USE_AUTO_LOGIN='false')
+    from browser_use import Agent, Browser, ChatOpenAI
+    base = 'http://127.0.0.1:11434'
+    model = 'qwen2.5:7b'
+    try:
+        with urlopen(base + '/api/tags', timeout=5) as response:
+            models = json.load(response)['models']
+    except OSError as e:
+        raise RuntimeError('Runner PC에서 Ollama 실행 여부를 확인하세요.') from e
+    if not any(m['name'] == model for m in models):
+        raise RuntimeError('Runner PC에서 ollama pull qwen2.5:7b 실행 필요')
+    html = preview(sales, items)
+    path = '/' + secrets.token_hex(16)
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+        def do_GET(self):
+            if self.path != path:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(html)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(html)
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            url = f'http://127.0.0.1:{server.server_port}{path}'
+            agent = Agent(
+                f'Open {url} only. Read the table. In Korean report total sales in KRW, '
+                'table count, and up to three inventory cell IDs with the largest quantities. '
+                'Quote the exact numbers. Do not change anything or open other URLs.',
+                llm=ChatOpenAI(model, base_url=base+'/v1', api_key='ollama'),
+                browser=Browser('chromium', headless=True),
+                use_vision=False, judge=False, web_search=False,
+            )
+            result = agent.run_sync().final_result()
+            if not result:
+                raise RuntimeError('AI 요약 결과 없음')
+            print('[참고용 로컬 AI 요약]', str(result).replace(chr(10),' ').replace(chr(13),' '))
+        finally:
+            server.shutdown()
+
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--write', action='store_true')
-    parser.add_argument('--headless', action='store_true')
-    args = parser.parse_args()
-    required = ['SONGDO_OK_POS_ID', 'SONGDO_OK_POS_PW']
+    p = argparse.ArgumentParser()
+    p.add_argument('mode', choices=['demo','collect','review'], nargs='?', default='demo')
+    p.add_argument('--write', action='store_true')
+    p.add_argument('--headless', action='store_true')
+    args = p.parse_args()
+    if args.write and args.mode != 'collect':
+        p.error('--write는 collect 전용')
+    if args.mode == 'demo':
+        print('[샘플] OKPOS 및 Google Sheets 접속 없음')
+        review(dict(E33=291000,E3=251000,E5=30000,E6=10000,D33=14),
+               dict(C38=12,N38=5,AB40=3))
+        return
+    file = Path(os.environ['REPORT_PATH'])
+    if args.mode == 'review':
+        sales, items = json.loads(file.read_text(encoding='utf-8'))
+        file.unlink()
+        review(sales, items)
+        return
+    from playwright.sync_api import sync_playwright
+    file.unlink(missing_ok=True)
+    keys = ['SONGDO_OK_POS_ID', 'SONGDO_OK_POS_PW']
     if args.write:
-        required.append('SERVICE_ACCOUNT_JSON_BASE64')
-    for name in required:
+        keys.append('SERVICE_ACCOUNT_JSON_BASE64')
+    for name in keys:
         if not os.getenv(name):
             raise RuntimeError(f'환경변수 누락: {name}')
     with sync_playwright() as p:
@@ -170,10 +255,12 @@ def main():
             sales, items = collect(browser.new_page())
         finally:
             browser.close()
+    preview(sales, items)
     if args.write:
         save(sales, items)
     else:
-        print('[INFO] 조회 전용 실행 완료. 시트 변경 없음')
+        print('[INFO] 조회 완료. 시트 변경 없음')
+    file.write_text(json.dumps([sales, items]), encoding='utf-8')
 
 if __name__ == '__main__':
     main()
