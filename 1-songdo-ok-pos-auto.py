@@ -7,10 +7,8 @@ import traceback
 from oauth2client.service_account import ServiceAccountCredentials
 from selenium import webdriver
 from selenium.webdriver.common.by import By
-from selenium.webdriver.chrome.service import Service as ChromeService
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
-from webdriver_manager.chrome import ChromeDriverManager
 TIMEOUT = 10
 
 # =====================================================
@@ -364,60 +362,11 @@ def main():
         sheet_report = spreadsheet.worksheet("송도")
         sheet_inventory = spreadsheet.worksheet("재고")
 
-        # Chrome 실행 파일만 지정하고 나머지는 Selenium 기본 설정 사용
-        options = webdriver.ChromeOptions()
-        options.binary_location = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-
-        driver = webdriver.Chrome(
-            service=ChromeService(ChromeDriverManager().install()),
-            options=options
-        )
+        # Microsoft Edge 실행 (Selenium Manager)
+        options = webdriver.EdgeOptions()
+        driver = webdriver.Edge(options=options)
 
         driver.set_page_load_timeout(120)
-        
-        # ========================================================
-        # Chrome 실행 환경 진단
-        # ========================================================
-
-        driver.get("chrome://version/")
-
-        WebDriverWait(driver, 10).until(
-            EC.presence_of_element_located((By.ID, "version"))
-        )
-
-        print("=" * 60)
-        print("[DEBUG] Chrome 실행 환경 확인")
-        print("=" * 60)
-
-        chrome_info = {
-            "Chrome 버전": "version",
-            "운영체제": "os_type",
-            "실행 파일 경로": "executable_path",
-            "프로필 경로": "profile_path",
-            "사용자 에이전트": "useragent",
-        }
-
-        for name, element_id in chrome_info.items():
-            try:
-                value = driver.find_element(
-                    By.ID, element_id
-                ).text
-
-                print(f"[DEBUG] {name}: {value}")
-
-            except Exception:
-                print(f"[WARN] {name}: 확인 불가")
-
-        print("[DEBUG] 창 크기:", driver.get_window_size())
-
-        print("[DEBUG] 언어 설정:", driver.execute_script(
-            "return navigator.languages;"
-        ))
-
-        print("=" * 60)
-
-        # 환경 진단만 하고 종료
-        return
 
         try:
             driver.get("https://okasp.okpos.co.kr/login/login_form.jsp")
