@@ -179,15 +179,15 @@ def review(sales, items):
     os.environ.update(ANONYMIZED_TELEMETRY='false', BROWSER_USE_AUTO_LOGIN='false')
     from browser_use import Agent, Browser, ChatOpenAI
     base = 'http://127.0.0.1:11434'
-    model = 'qwen2.5:7b'
+    model = 'qwen2.5:1.5b'
     try:
         with urlopen(base + '/api/tags', timeout=5) as response:
             models = json.load(response)['models']
     except OSError as e:
         raise RuntimeError('Runner PC에서 Ollama 실행 여부를 확인하세요.') from e
     if not any(m['name'] == model for m in models):
-        raise RuntimeError('Runner PC에서 ollama pull qwen2.5:7b 실행 필요')
-    html = preview(sales, items)
+        raise RuntimeError('Runner PC에서 ollama pull qwen2.5:1.5b 실행 필요')
+        html = preview(sales, items)
     path = '/' + secrets.token_hex(16)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
