@@ -2,26 +2,50 @@ name: Songdo OkPOS
 
 on:
   repository_dispatch:
-    types: [run-songdo-okpos]  # 원하는 이벤트 타입
-  workflow_dispatch:  # ← 수동으로도 실행할 수 있게 추가
+    types: [run-songdo-okpos]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "preview = 비교만 / write = 검증 후 시트 반영"
+        required: true
+        type: choice
+        default: preview
+        options:
+          - preview
+          - write
+
+permissions:
+  contents: read
+
+concurrency:
+  group: songdo-okpos
+  cancel-in-progress: false
 
 jobs:
   run-script:
-    runs-on: self-hosted  # 로컬/개인 PC Runner
-
+    runs-on: self-hosted
+    timeout-minutes: 15
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: cmd
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v3
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
-        shell: cmd
 
-      - name: Run OKPOS Auto Script
-        run: python 1-songdo-ok-pos-auto.py
-        shell: cmd
+      - name: Songdo OKPOS
         env:
+          OKPOS_MODE: ${{ github.event_name == 'repository_dispatch' && 'write' || inputs.mode }}
+          OKPOS_DETAIL: ${{ github.event.repository.private && 'true' || 'false' }}
+          SONGDO_SPREADSHEET_ID: ${{ vars.SONGDO_SPREADSHEET_ID }}
           SONGDO_OK_POS_ID: ${{ secrets.SONGDO_OK_POS_ID }}
           SONGDO_OK_POS_PW: ${{ secrets.SONGDO_OK_POS_PW }}
           SERVICE_ACCOUNT_JSON_BASE64: ${{ secrets.SERVICE_ACCOUNT_JSON_BASE64 }}
-          PYTHONIOENCODING: utf-8
+        run: python 1-songdo-ok-pos-auto.py --mode "%OKPOS_MODE%"
+
