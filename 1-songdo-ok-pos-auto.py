@@ -187,6 +187,8 @@ def start_chrome():
     use_uc = os.getenv("CHROME_USE_UC", "true").lower() == "true"
     headless = os.getenv("CHROME_HEADLESS", "false").lower() == "true"
     custom_ua = os.getenv("CHROME_USER_AGENT", "").strip()
+    ver_env = os.getenv("CHROME_VERSION_MAIN", "").strip()
+    version_main = int(ver_env) if ver_env.isdigit() else None
 
     def _apply_common(opts, is_uc=False):
         env_binary = os.getenv("CHROME_BINARY", "").strip()
@@ -209,7 +211,6 @@ def start_chrome():
             opts.add_argument("--headless=new")
             opts.add_argument("--disable-gpu")
 
-        # User-Agent는 실제 Chrome 버전과 맞을 때만 환경변수로 주입
         if custom_ua:
             opts.add_argument(f"--user-agent={custom_ua}")
 
@@ -218,23 +219,27 @@ def start_chrome():
             opts.add_experimental_option("useAutomationExtension", False)
             opts.add_argument("--disable-blink-features=AutomationControlled")
 
-        # 테스트/격리 환경에서만 필요 시 사용
         if os.getenv("CHROME_NO_SANDBOX", "").lower() == "true":
             opts.add_argument("--no-sandbox")
 
-    # 1순위: undetected-chromedriver
     if use_uc:
         try:
             import undetected_chromedriver as uc
             options = uc.ChromeOptions()
             _apply_common(options, is_uc=True)
-            driver = uc.Chrome(options=options, use_subprocess=True)
-            LOG.info("Chrome 실행 (uc | headless=%s | profile=%s)", headless, profile_dir or "임시")
+            driver = uc.Chrome(
+                options=options,
+                use_subprocess=True,
+                version_main=version_main,
+            )
+            LOG.info(
+                "Chrome 실행 (uc | version_main=%s | headless=%s | profile=%s)",
+                version_main or "auto", headless, profile_dir or "임시",
+            )
             return driver
         except Exception as exc:
             LOG.warning("uc 실행 실패 (%s) -> Selenium 폴백", type(exc).__name__)
 
-    # 2순위: 자동화 흔적을 숨긴 일반 Selenium
     options = webdriver.ChromeOptions()
     _apply_common(options, is_uc=False)
     service = ChromeService(ChromeDriverManager().install())
@@ -283,10 +288,23 @@ def _page_has_block_marker(driver):
     return any(m in html_src for m in BLOCK_MARKERS)
 
 
+def _raise_block(driver, scope):
+    try:
+        url = driver.current_url
+    except WebDriverException:
+        url = "<unknown>"
+    try:
+        title = driver.execute_script("return document.title || '';") or ""
+    except WebDriverException:
+        title = "<unknown>"
+    LOG.error("CF 차단 감지 | scope=%s | url=%s | title=%s", scope, url, title)
+    raise RuntimeError(f"Cloudflare 차단 확인 ({scope}) - url={url}")
+
+
 def check_block(driver):
     driver.switch_to.default_content()
     if _page_has_block_marker(driver):
-        raise RuntimeError("Cloudflare 챌린지/차단 확인. 재시도 없이 종료")
+        _raise_block(driver, "root")
     for frame_id in ("LoginActionFrame", "MainFrm", "MyMenuFrm"):
         frames = driver.find_elements(By.ID, frame_id)
         if not frames:
@@ -294,12 +312,12 @@ def check_block(driver):
         try:
             driver.switch_to.frame(frames[0])
             if _page_has_block_marker(driver):
-                raise RuntimeError(f"Cloudflare 차단 확인 ({frame_id})")
-        except WebDriverException:
-            pass
+                _raise_block(driver, frame_id)
+        except WebDriverException as exc:
+            if isinstance(exc, RuntimeError):
+                raise
         finally:
             driver.switch_to.default_content()
-
 
 def login_ready(driver):
     check_block(driver)
