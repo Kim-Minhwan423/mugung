@@ -184,29 +184,35 @@ def parse_items(rows):
 
 def start_chrome():
     options = webdriver.ChromeOptions()
+    # 기본값은 배민과 동일하게 창 없이 실행. 화면 확인 시 CHROME_HEADLESS=false
+    headless = os.getenv("CHROME_HEADLESS", "true").strip().lower()
+    if headless not in ("true", "false"):
+        raise RuntimeError("CHROME_HEADLESS는 true 또는 false로 설정하세요.")
+    binary = os.getenv("CHROME_BINARY", "").strip()
+    if binary:
+        if not Path(binary).is_file():
+            raise RuntimeError("CHROME_BINARY 실행 파일을 찾을 수 없습니다.")
+        options.binary_location = binary
 
-    env_binary = os.getenv("CHROME_BINARY", "").strip()
-    default_win = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-    if env_binary:
-        options.binary_location = env_binary
-    elif os.name == "nt" and Path(default_win).exists():
-        options.binary_location = default_win
-
-    options.add_experimental_option("excludeSwitches", ["enable-automation"])
-    options.add_experimental_option("useAutomationExtension", False)
-    options.add_argument("--disable-blink-features=AutomationControlled")
-    options.add_argument("--lang=ko-KR")
-
-    if os.getenv("CHROME_HEADLESS", "").lower() == "true":
-        options.add_argument("--headless=new")
-
-    service = ChromeService(ChromeDriverManager().install())
-    driver = webdriver.Chrome(service=service, options=options)
-    driver.execute_cdp_cmd(
-        "Page.addScriptToEvaluateOnNewDocument",
-        {"source": "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"},
+    # 배민 실행 인자 비교용. 샌드박스가 꺼지므로 격리된 테스트 환경에서만 사용.
+    user_agent = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+        " AppleWebKit/537.36 (KHTML, like Gecko)"
+        " Chrome/132.0.6834.110 Safari/537.36"
     )
-    return driver
+    if headless == "true":
+        options.add_argument("--headless=new")
+    options.add_argument("--no-sandbox")
+    options.add_argument("--disable-dev-shm-usage")
+    options.add_argument("--disable-gpu")
+    options.add_argument("--window-size=1180,980")
+    options.add_argument(f"user-agent={user_agent}")
+    options.add_argument("--disable-extensions")
+    options.add_argument("--disable-infobars")
+
+    LOG.info("Chrome 비교 테스트 | sandbox=off | headless=%s | 요청 창 크기=1180x980", headless)
+    service = ChromeService(ChromeDriverManager().install())
+    return webdriver.Chrome(service=service, options=options)
 
 
 def wait(driver, condition, label, seconds=TIMEOUT):
@@ -652,4 +658,5 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
