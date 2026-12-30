@@ -183,26 +183,76 @@ def parse_items(rows):
 
 
 def start_chrome():
+    profile_dir = os.getenv("CHROME_PROFILE_DIR", "").strip()
+    use_uc = os.getenv("CHROME_USE_UC", "true").lower() == "true"
+    headless = os.getenv("CHROME_HEADLESS", "false").lower() == "true"
+    custom_ua = os.getenv("CHROME_USER_AGENT", "").strip()
+
+    def _apply_common(opts, is_uc=False):
+        env_binary = os.getenv("CHROME_BINARY", "").strip()
+        default_win = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+        if env_binary:
+            opts.binary_location = env_binary
+        elif os.name == "nt" and Path(default_win).exists():
+            opts.binary_location = default_win
+
+        if profile_dir:
+            Path(profile_dir).mkdir(parents=True, exist_ok=True)
+            opts.add_argument(f"--user-data-dir={profile_dir}")
+
+        opts.add_argument("--window-size=1180,980")
+        opts.add_argument("--lang=ko-KR")
+        opts.add_argument("--disable-dev-shm-usage")
+        opts.add_argument("--disable-infobars")
+
+        if headless:
+            opts.add_argument("--headless=new")
+            opts.add_argument("--disable-gpu")
+
+        # User-Agent는 실제 Chrome 버전과 맞을 때만 환경변수로 주입
+        if custom_ua:
+            opts.add_argument(f"--user-agent={custom_ua}")
+
+        if not is_uc:
+            opts.add_experimental_option("excludeSwitches", ["enable-automation"])
+            opts.add_experimental_option("useAutomationExtension", False)
+            opts.add_argument("--disable-blink-features=AutomationControlled")
+
+        # 테스트/격리 환경에서만 필요 시 사용
+        if os.getenv("CHROME_NO_SANDBOX", "").lower() == "true":
+            opts.add_argument("--no-sandbox")
+
+    # 1순위: undetected-chromedriver
+    if use_uc:
+        try:
+            import undetected_chromedriver as uc
+            options = uc.ChromeOptions()
+            _apply_common(options, is_uc=True)
+            driver = uc.Chrome(options=options, use_subprocess=True)
+            LOG.info("Chrome 실행 (uc | headless=%s | profile=%s)", headless, profile_dir or "임시")
+            return driver
+        except Exception as exc:
+            LOG.warning("uc 실행 실패 (%s) -> Selenium 폴백", type(exc).__name__)
+
+    # 2순위: 자동화 흔적을 숨긴 일반 Selenium
     options = webdriver.ChromeOptions()
-    # 배민 실행 인자 비교용. 샌드박스가 꺼지므로 격리된 테스트 환경에서만 사용.
-    user_agent = (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-        " AppleWebKit/537.36 (KHTML, like Gecko)"
-        " Chrome/132.0.6834.110 Safari/537.36"
-    )
-    options.add_argument("--headless=new")
-    options.add_argument("--no-sandbox")
-    options.add_argument("--disable-dev-shm-usage")
-    options.add_argument("--disable-gpu")
-    options.add_argument("--window-size=1180,980")
-    options.add_argument(f"user-agent={user_agent}")
-    options.add_argument("--disable-extensions")
-    options.add_argument("--disable-infobars")
-
-    LOG.info("Chrome 비교 테스트 | sandbox=off | headless=True | 요청 창 크기=1180x980")
+    _apply_common(options, is_uc=False)
     service = ChromeService(ChromeDriverManager().install())
-    return webdriver.Chrome(service=service, options=options)
+    driver = webdriver.Chrome(service=service, options=options)
 
+    driver.execute_cdp_cmd(
+        "Page.addScriptToEvaluateOnNewDocument",
+        {
+            "source": """
+                Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+                window.chrome = window.chrome || { runtime: {} };
+                Object.defineProperty(navigator, 'languages', { get: () => ['ko-KR', 'ko', 'en-US', 'en'] });
+                Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
+            """
+        },
+    )
+    LOG.info("Chrome 실행 (selenium | headless=%s | profile=%s)", headless, profile_dir or "임시")
+    return driver
 
 def wait(driver, condition, label, seconds=TIMEOUT):
     try:
