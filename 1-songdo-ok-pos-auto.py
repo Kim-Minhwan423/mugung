@@ -364,9 +364,86 @@ def main():
         sheet_report = spreadsheet.worksheet("송도")
         sheet_inventory = spreadsheet.worksheet("재고")
 
-        # Chrome 실행 파일만 지정하고 나머지는 Selenium 기본 설정 사용
+        # ========================================================
+        # Chrome 실행 환경 설정
+        # ========================================================
+
+        import json
+        from pathlib import Path
+
         options = webdriver.ChromeOptions()
-        options.binary_location = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+
+        options.binary_location = (
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+        )
+
+        # ========================================================
+        # 기존 Chrome 일반 환경설정 가져오기
+        # ========================================================
+
+        pref_file = Path(
+            r"C:\Users\day9b\AppData\Local\Google\Chrome\User Data\Default\Preferences"
+        )
+
+        selected = {}
+
+        try:
+            with pref_file.open(encoding="utf-8-sig") as f:
+                settings = json.load(f)
+
+            print("[INFO] 기존 Chrome 환경설정 읽기 성공")
+
+            # 홈 버튼 표시 설정
+            home_button = settings.get(
+                "browser", {}
+            ).get("show_home_button")
+
+            if isinstance(home_button, bool):
+                selected["browser.show_home_button"] = home_button
+
+            # 다운로드 폴더 설정
+            download_dir = settings.get(
+                "download", {}
+            ).get("default_directory")
+
+            if (
+                isinstance(download_dir, str)
+                and os.path.isabs(download_dir)
+                and not download_dir.startswith("\\\\")
+            ):
+                selected["download.default_directory"] = download_dir
+
+            # 다운로드 전 확인 설정
+            prompt_download = settings.get(
+                "download", {}
+            ).get("prompt_for_download")
+
+            if isinstance(prompt_download, bool):
+                selected["download.prompt_for_download"] = prompt_download
+
+            del settings
+
+        except (OSError, ValueError, AttributeError) as e:
+            print(f"[WARN] Chrome 환경설정 읽기 실패: {e}")
+
+        # ========================================================
+        # 선택한 설정만 Selenium 임시 프로필에 적용
+        # ========================================================
+
+        if selected:
+            options.add_experimental_option("prefs", selected)
+
+            print("[INFO] Chrome 환경설정 적용 요청 완료")
+
+            for key in selected:
+                print(f"[DEBUG] 적용 설정: {key}")
+
+        else:
+            print("[INFO] Chrome 기본 환경설정 사용")
+
+        # ========================================================
+        # Chrome 실행
+        # ========================================================
 
         driver = webdriver.Chrome(
             service=ChromeService(ChromeDriverManager().install()),
@@ -375,6 +452,8 @@ def main():
 
         driver.set_page_load_timeout(120)
 
+        print("[INFO] Chrome 실행 성공")
+        print("[DEBUG] Chrome 버전:", driver.capabilities["browserVersion"])
         try:
             driver.get("https://okasp.okpos.co.kr/login/login_form.jsp")
         except Exception:
