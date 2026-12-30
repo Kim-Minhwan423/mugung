@@ -1,5 +1,9 @@
-"""무궁 송도 OKPOS 정산. 기존 YML은 실제 반영, --dry-run은 조회 전용."""
 import argparse
+import html
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 import base64
 import json
 import logging
@@ -78,7 +82,8 @@ def open_book():
         client = gspread.service_account_from_dict(key)
     except (ValueError, TypeError, KeyError):
         raise RuntimeError("서비스 계정 인증 정보 형식 오류") from None
-    book = client.open("송도 일일/월말 정산서")
+    key_id = os.getenv("SONGDO_SPREADSHEET_ID", "").strip()
+    book = client.open_by_key(key_id) if key_id else client.open("송도 일일/월말 정산서")
     book.worksheet("송도")
     book.worksheet("재고")
     return book
@@ -107,62 +112,74 @@ def parse_daily(rows):
     return {"E3": card, "E5": cash, "E6": receipt, "D33": tables, "E33": total}
 
 
+# 합의된 매핑에서 제외할 비재고 상품만 확인 후 명시적으로 등록합니다.
+IGNORE_CODES = set()
+KST = timezone(timedelta(hours=9))
+SALES = {"E33": "총매출", "E3": "카드", "E5": "현금", "E6": "현금영수증", "D33": "테이블 수"}
+CELLS = sorted(set(CODE_TO_CELL.values()))
+TARGETS = [f"'송도'!{c}" for c in SALES] + [f"'재고'!{c}" for c in CELLS]
+
+
+class Halt(RuntimeError):
+    """사용자가 확인해야 할 정산 조건."""
+
+
+@dataclass
+class Products:
+    totals: Counter = field(default_factory=Counter)
+    unknown: list = field(default_factory=list)
+    issues: list = field(default_factory=list)
+    mapped_rows: int = 0
+    blank_rows: int = 0
+
+
 def parse_items(rows):
-    totals = Counter()
-    unknown = set()
-    matched = 0
+    product = Products()
     for i, row in enumerate(rows[1:], 2):
         if not any(v.strip() for v in row):
+            product.blank_rows += 1
             continue
-        # 기존 IBSheet 표의 첫 상품 행은 이후 행보다 앞쪽에 셀이 하나 더 있다.
         col = 6 if i == 2 else 5
-        code = "".join(row[col-1].split()) if len(row) >= col else ""
-        if code not in CODE_TO_CELL:
+        code = "".join(row[col - 1].split()) if len(row) >= col else ""
+        if not re.fullmatch(r"[0-9]{6}", code):
+            # 제목·합계는 제외하되 다른 열에서 코드를 발견하면 덮어쓰지 않는다.
             if any("".join(v.split()) in CODE_TO_CELL for v in row):
-                raise ValueError(f"상품 {i}행: 상품코드 열 위치가 달라졌습니다.")
-            if re.fullmatch(r"[0-9]{6}", code):
-                unknown.add(code)
-            elif len(row) >= col + 2 and row[col-1].strip() and any(
-                v.strip() in ("기본", "일반") for v in row[:col-1]
-            ):
-                raise ValueError(f"상품 {i}행: 코드 형식 오류")
+                raise ValueError(f"{i}행 상품코드 열 위치 변경")
+            if any(v.strip() in ("기본", "일반") for v in row[:col - 1]):
+                raise ValueError(f"{i}행 상품코드 누락 또는 형식 오류")
+            if len(row) >= col+2 and re.fullmatch(r"-?[\d,]+", row[col+1].strip()):
+                if not any(k in " ".join(row[:col+1]) for k in ("합계", "총계", "소계")):
+                    raise ValueError(f"{i}행 상품 여부 확인 필요")
             continue
+        if code not in CODE_TO_CELL:
+            if code not in IGNORE_CODES:
+                name = row[col].strip()[:60] if len(row) > col else ""
+                try:
+                    qty = number(row, col+2, "미등록 수량")
+                except ValueError:
+                    qty = None
+                try:
+                    amount = number(row, col+3, "미등록 금액")
+                except ValueError:
+                    amount = None
+                product.unknown.append((code, name, qty, amount))
+            continue
+        cell = CODE_TO_CELL[code]
         if code in SPECIAL_PRICES:
+            price = SPECIAL_PRICES[code]
             amount = number(row, col+3, f"{i}행 {code} 금액")
-            if amount < 0:
-                raise ValueError(f"{i}행 {code}: 음수 판매액 확인 필요")
-            qty, remainder = divmod(amount, SPECIAL_PRICES[code])
-            if remainder:
-                LOG.warning("%s 금액이 단가의 배수가 아님. 기존 정수 나눗셈 적용", code)
+            qty, rem = divmod(amount, price)
+            if rem:
+                product.issues.append(f"{code} 판매금액이 기준단가의 배수가 아님")
         else:
             qty = number(row, col+2, f"{i}행 {code} 수량")
-            if qty < 0:
-                raise ValueError(f"{i}행 {code}: 음수 수량 확인 필요")
-        totals[CODE_TO_CELL[code]] += qty
-        matched += 1
-    if unknown:
-        LOG.warning("기존 매핑에 없어 제외한 코드: %s", ", ".join(sorted(unknown)))
-    if not matched:
-        raise ValueError("등록된 상품 행이 없어 시트 반영 중단")
-    return {cell: qty for cell, qty in sorted(totals.items()) if qty != 0}
-
-
-def build_payload(sales, items):
-    if set(sales) != {"E3", "E5", "E6", "D33", "E33"}:
-        raise ValueError("필수 매출 셀 누락")
-    if not set(items).issubset(CODE_TO_CELL.values()):
-        raise ValueError("미등록 재고 셀")
-    if sales["E33"] > 0 and not any(items.values()):
-        raise ValueError("매출은 있는데 유효 재고 수량이 없습니다.")
-    data = []
-    for tab, values in (("송도", sales), ("재고", items)):
-        for cell, value in values.items():
-            if type(value) is not int or value < 0:
-                raise ValueError(f"{tab} {cell}: 값 확인 필요")
-            if tab == "재고" and value == 0:
-                continue
-            data.append({"range": f"'{tab}'!{cell}", "values": [[value]]})
-    return {"valueInputOption": "RAW", "data": data}
+        if qty < 0:
+            raise ValueError(f"{i}행 {code} 음수 수량 확인 필요")
+        product.mapped_rows += 1
+        product.totals[cell] += qty
+    if not product.mapped_rows and not product.unknown:
+        raise ValueError("확인 가능한 상품 행이 없음")
+    return product
 
 
 def start_chrome():
@@ -333,41 +350,264 @@ def query(driver, tab):
     return result
 
 
-def run(dry_run=False):
+@dataclass
+class Audit:
+    mode: str
+    detail: bool
+    started: float = field(default_factory=time.monotonic)
+    date: str = field(default_factory=lambda: datetime.now(KST).date().isoformat())
+    stage: str = "준비"
+    status: str = "실패"
+    write: str = "시트 미변경"
+    sales: dict = field(default_factory=dict)
+    products: Products = field(default_factory=Products)
+    before: dict = field(default_factory=dict)
+    changes: dict = field(default_factory=dict)
+    warnings: list = field(default_factory=list)
+    blocks: list = field(default_factory=list)
+    verified: int = 0
+    planned: bool = False
+
+    def step(self, name):
+        self.stage = name
+        LOG.info("%s", name)
+
+    def summary(self):
+        elapsed = time.monotonic() - self.started
+        out = [
+            "## 무궁 송도 · OKPOS 정산", "",
+            "| 항목 | 결과 |", "|---|---|",
+            f"| 실행일 (한국시간) | {self.date} |",
+            f"| 모드 | {self.mode} |", f"| 결과 | {self.status} |",
+            f"| 마지막 단계 | {self.stage} |", f"| 시트 | {self.write} |",
+            f"| 처리 시간 | {elapsed:.1f}초 |",
+        ]
+        p = self.products
+        if self.sales and self.detail:
+            for c, title in SALES.items():
+                suffix = "개" if c == "D33" else "원"
+                out.append(f"| {title} | {self.sales[c]:,}{suffix} |")
+            if self.sales["D33"]:
+                avg = self.sales["E33"] / self.sales["D33"]
+                out.append(f"| 테이블당 매출 | {avg:,.0f}원 |")
+        if p.mapped_rows or p.unknown:
+            out += [f"| 매핑된 상품 행 | {p.mapped_rows} |",
+                    f"| 수량이 있는 재고 셀 | {sum(v>0 for v in p.totals.values())} |",
+                    f"| 건너뛴 공백 행 | {p.blank_rows} |",
+                    f"| 미등록 코드 수 | {len(set(r[0] for r in p.unknown))} |"]
+        if self.planned:
+            out += [f"| 변경 후보 | {len(self.changes)}셀 |",
+                    f"| 저장 후 재검증 | {self.verified}셀 |"]
+        if p.unknown:
+            out += ["", "### 미등록 상품", ""]
+            if self.detail:
+                out += ["| 코드 | 상품명 | 수량 | 금액 |","|---|---|---:|---:|"]
+                for code, name, qty, amt in p.unknown[:80]:
+                    name = html.escape(re.sub(r"[^\w가-힣 ()+./-]", " ", name)).strip() or "확인 필요"
+                    q = "?" if qty is None else f"{qty:,}"
+                    a = "?" if amt is None else f"{amt:,}"
+                    out.append(f"| {code} | {name} | {q} | {a} |")
+            else:
+                out.append(", ".join(sorted({r[0] for r in p.unknown})))
+        if self.detail and self.changes:
+            out += ["","### 변경 후보 (저장 여부는 위 결과 참조)", "",
+                    "| 셀 | 기존 | 조회 |", "|---|---:|---:|"]
+            for key, val in self.changes.items():
+                old = self.before.get(key)
+                out.append(f"| {key} | {'빈칸' if old is None else old} | {val} |")
+        for label, lines in (("반영 보류 및 오류",self.blocks),("주의",self.warnings)):
+            if lines:
+                out += ["", f"### {label}", ""] + [f"- {v}" for v in lines[:80]]
+        if not self.detail:
+            out += ["", "매출액·상품명·셀별 수량은 기본 설정에서 숨깁니다."]
+        result = "\n".join(out) + "\n"
+        LOG.info("%s | %s | %.1f초", self.status, self.write, elapsed)
+        target = os.getenv("GITHUB_STEP_SUMMARY")
+        if target:
+            with Path(target).open("a", encoding="utf-8") as f:
+                f.write(result)
+        else:
+            print(result)
+
+
+def sheet_snapshot(book):
+    # FORMULA로 읽어 계산 결과가 숫자인 수식 셀도 덮어쓰지 않는다.
+    data = book.values_batch_get(TARGETS, params={"valueRenderOption": "FORMULA"})
+    ranges = data.get("valueRanges", [])
+    if len(ranges) != len(TARGETS):
+        raise Halt("시트 조회 응답의 범위 수가 다릅니다.")
+    result = {}
+    for address, part in zip(TARGETS, ranges):
+        label = part.get("range", "").replace("'", "").replace("$", "")
+        if label.split(":")[0] != address.replace("'", ""):
+            raise Halt(f"{address} 응답 위치 불일치")
+        grid = part.get("values", [])
+        value = grid[0][0] if grid and grid[0] else None
+        if value is None or value == "":
+            n = None
+        elif type(value) is int or (type(value) is float and value.is_integer()):
+            n = int(value)
+        elif isinstance(value, str) and re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)", value.strip()):
+            n = int(value.replace(",", ""))
+        else:
+            raise Halt(f"{address}에 수식 또는 숫자 이외의 값이 있습니다. 자동 덮어쓰기 중단")
+        if n is not None and n < 0:
+            raise Halt(f"{address} 기존 값이 음수입니다.")
+        result[address] = n
+    return result
+
+
+def compare(a):
+    sales, p, old = a.sales, a.products, a.before
+    if set(sales) != set(SALES) or set(old) != set(TARGETS):
+        raise Halt("매출 또는 비교 범위 누락")
+    if not set(p.totals).issubset(CELLS):
+        raise Halt("매핑 범위 밖 재고 셀")
+    if any(type(n) is not int or n < 0 for n in [*sales.values(), *p.totals.values()]):
+        raise Halt("숫자 형식 또는 음수 확인 필요")
+    if sales["E33"] != sales["E3"] + sales["E5"] + sales["E6"]:
+        raise Halt("결제 합계 불일치")
+    a.blocks.extend(p.issues)
+    if p.unknown:
+        a.blocks.append("미등록 코드가 있습니다. 상품 매핑 또는 비재고 제외 목록 확인 필요")
+    if not p.mapped_rows:
+        a.blocks.append("매핑된 상품 행 없음")
+    if sales["E33"] and not any(p.totals.values()):
+        a.blocks.append("매출은 있지만 재고 수량이 모두 0입니다.")
+    if not sales["E33"] and any(p.totals.values()):
+        a.blocks.append("총매출이 0이지만 판매수량이 있습니다.")
+    if sales["E33"] and not sales["D33"]:
+        a.warnings.append("총매출이 있으나 테이블 수가 0입니다.")
+    for cell, val in sales.items():
+        key = f"'송도'!{cell}"
+        prior = old[key]
+        if prior != val:
+            a.changes[key] = val
+        if prior and val < prior:
+            msg = f"{SALES[cell]} 감소"
+            if a.detail:
+                msg += f" ({prior:,} → {val:,})"
+            if cell in ("E33", "D33"):
+                a.blocks.append(msg + " · 취소 또는 날짜 변경 확인 필요")
+            else:
+                a.warnings.append(msg)
+    for cell in CELLS:
+        key = f"'재고'!{cell}"
+        prior = old[key]
+        qty = p.totals.get(cell)
+        if qty and prior != qty:
+            a.changes[key] = qty
+        if prior and (qty is None or qty < prior):
+            condition = "조회에서 사라짐" if qty is None else "판매수량 감소"
+            msg = f"{key} {condition}"
+            if a.detail:
+                msg += f" ({prior} → {qty if qty is not None else '행 없음'})"
+            a.blocks.append(msg)
+    a.planned = True
+
+
+def sync_sheet(book, a):
+    a.step("기존 매출·재고 비교")
+    a.before = sheet_snapshot(book)
+    compare(a)
+    if a.blocks:
+        raise Halt("이상 항목을 확인할 때까지 두 시트 모두 보존합니다.")
+    if a.mode == "preview":
+        a.status = "비교 완료"
+        return
+    if not a.changes:
+        a.status = "변경 없음"
+        return
+    a.step("저장 직전 동시 변경 확인")
+    if sheet_snapshot(book) != a.before:
+        raise Halt("비교 도중 다른 작업이 시트를 변경했습니다.")
+    if datetime.now(KST).date().isoformat() != a.date:
+        raise Halt("작업 중 한국 날짜 변경. 조회일 확인 필요")
+    payload = {"valueInputOption": "RAW", "data": [
+        {"range": key, "values": [[val]]} for key, val in a.changes.items()
+    ]}
+    a.step("변경 셀 일괄 저장")
+    a.write = "저장 요청 결과 미확인 · 재실행 전 시트 확인"
+    try:
+        response = book.values_batch_update(payload)
+    except Exception as exc:
+        # 전송 중 연결이 끊겨도 이미 반영됐을 수 있어 쓰기를 재전송하지 않는다.
+        a.warnings.append(f"저장 응답 미확인 ({type(exc).__name__}). 재조회로 확인")
+    else:
+        if response.get("totalUpdatedCells") != len(a.changes):
+            a.warnings.append("저장 응답 셀 수 불일치. 재조회로 확인")
+    a.step("저장 후 원본 대조")
+    after = sheet_snapshot(book)
+    desired = {**a.before, **a.changes}
+    mismatches = [k for k in TARGETS if after[k] != desired[k]]
+    a.verified = sum(after[k] == val for k, val in a.changes.items())
+    if mismatches:
+        a.write = "저장 후 불일치 · 수동 확인 필요"
+        raise Halt("불일치 셀 " + ", ".join(mismatches))
+    a.write = f"변경 {len(a.changes)}셀 확인 · 전체 {len(TARGETS)}셀 대조 완료"
+    a.status = "저장 확인 완료"
+
+
+def run(a):
+    a.step("환경변수 확인")
     user = require("SONGDO_OK_POS_ID")
     password = require("SONGDO_OK_POS_PW")
-    book = None if dry_run else open_book()
+    if a.mode != "dry-run":
+        require("SERVICE_ACCOUNT_JSON_BASE64")
+    a.step("Chrome 실행")
     driver = start_chrome()
     try:
         LOG.info("Chrome %s 실행", driver.capabilities.get("browserVersion", ""))
+        a.step("OKPOS 로그인")
         login(driver, user, password)
+        a.step("매출 메뉴 열기")
         open_reports(driver)
-        sales = query(driver, 0)
-        items = query(driver, 5)
-        payload = build_payload(sales, items)
+        a.step("일별종합 조회")
+        a.sales = query(driver, 0)
+        a.step("상품별 일매출 조회")
+        a.products = query(driver, 5)
     finally:
         try:
             driver.quit()
         except WebDriverException:
-            LOG.warning("Chrome 종료 상태를 확인할 수 없습니다.")
-
-    LOG.info("매출 5셀, 재고 %d셀 검증 완료", len(items))
-    if dry_run:
-        LOG.info("조회 전용. Google Sheets 접속 및 변경 없음")
+            a.warnings.append("Chrome 종료 상태 확인 필요")
+    if a.mode == "dry-run":
+        a.blocks.extend(a.products.issues)
+        if a.products.unknown or a.blocks:
+            raise Halt("상품 코드 또는 기준단가 확인 필요")
+        a.status = "조회 완료 · Google Sheets 미접속"
         return
-    # 같은 스프레드시트의 두 탭을 한 번의 values.batchUpdate로 전송한다.
-    LOG.info("구글시트 일괄 반영 요청")
-    result = book.values_batch_update(payload)
-    if result.get("totalUpdatedCells") != len(payload["data"]):
-        raise RuntimeError("응답의 반영 셀 수 불일치. 재실행 전 시트를 확인하세요.")
-    LOG.info("송도 매출 및 재고 업데이트 완료 (%d셀)", result["totalUpdatedCells"])
+    a.step("Google Sheets 연결")
+    sync_sheet(open_book(), a)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--dry-run", action="store_true", help="시트 접속 없이 조회")
+    group.add_argument("--mode", choices=("preview", "write"), default="preview")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.WARNING, format="[%(levelname)s] %(message)s")
+    LOG.setLevel(logging.INFO)
+    a = Audit("dry-run" if args.dry_run else args.mode, os.getenv("OKPOS_DETAIL", "").lower() == "true")
+    exit_code = 1
+    try:
+        run(a)
+        exit_code = 0
+    except Halt as exc:
+        a.status = "반영 보류" if a.write == "시트 미변경" else "검증 실패"
+        a.blocks.append(str(exc))
+    except RuntimeError as exc:
+        a.blocks.append(str(exc))
+    except Exception as exc:
+        a.blocks.append(f"{a.stage} 오류 ({type(exc).__name__})")
+    finally:
+        for reason in a.blocks:
+            LOG.error("%s", reason)
+        a.summary()
+    return exit_code
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--dry-run", action="store_true", help="시트 변경 없이 조회만 수행")
-    args = parser.parse_args()
-    run(dry_run=args.dry_run)
-
+    sys.exit(main())
 
