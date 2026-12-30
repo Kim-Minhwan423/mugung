@@ -184,9 +184,29 @@ def parse_items(rows):
 
 def start_chrome():
     options = webdriver.ChromeOptions()
-    options.binary_location = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+
+    env_binary = os.getenv("CHROME_BINARY", "").strip()
+    default_win = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+    if env_binary:
+        options.binary_location = env_binary
+    elif os.name == "nt" and Path(default_win).exists():
+        options.binary_location = default_win
+
+    options.add_experimental_option("excludeSwitches", ["enable-automation"])
+    options.add_experimental_option("useAutomationExtension", False)
+    options.add_argument("--disable-blink-features=AutomationControlled")
+    options.add_argument("--lang=ko-KR")
+
+    if os.getenv("CHROME_HEADLESS", "").lower() == "true":
+        options.add_argument("--headless=new")
+
     service = ChromeService(ChromeDriverManager().install())
-    return webdriver.Chrome(service=service, options=options)
+    driver = webdriver.Chrome(service=service, options=options)
+    driver.execute_cdp_cmd(
+        "Page.addScriptToEvaluateOnNewDocument",
+        {"source": "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"},
+    )
+    return driver
 
 
 def wait(driver, condition, label, seconds=TIMEOUT):
@@ -199,23 +219,45 @@ def wait(driver, condition, label, seconds=TIMEOUT):
         raise RuntimeError(f"{label} 대기 시간 초과 ({seconds}초)") from exc
 
 
+BLOCK_MARKERS = (
+    "Attention Required! | Cloudflare",
+    "Just a moment...",
+    "Sorry, you have been blocked",
+    "Enable JavaScript and cookies to continue",
+    "cf-browser-verification",
+    "cf_chl_opt",
+    "challenges.cloudflare.com/turnstile",
+)
+
+
+def _page_has_block_marker(driver):
+    title = driver.execute_script("return document.title || '';") or ""
+    if any(m in title for m in BLOCK_MARKERS):
+        return True
+    html_src = driver.page_source or ""
+    return any(m in html_src for m in BLOCK_MARKERS)
+
+
 def check_block(driver):
-    title = driver.execute_script("return document.title || '';")
-    if ("Attention Required! | Cloudflare" in title
-            or "Sorry, you have been blocked" in driver.page_source):
-        raise RuntimeError("Cloudflare 로그인 요청 차단 확인. 재시도 없이 종료")
+    driver.switch_to.default_content()
+    if _page_has_block_marker(driver):
+        raise RuntimeError("Cloudflare 챌린지/차단 확인. 재시도 없이 종료")
+    for frame_id in ("LoginActionFrame", "MainFrm", "MyMenuFrm"):
+        frames = driver.find_elements(By.ID, frame_id)
+        if not frames:
+            continue
+        try:
+            driver.switch_to.frame(frames[0])
+            if _page_has_block_marker(driver):
+                raise RuntimeError(f"Cloudflare 차단 확인 ({frame_id})")
+        except WebDriverException:
+            pass
+        finally:
+            driver.switch_to.default_content()
 
 
 def login_ready(driver):
-    driver.switch_to.default_content()
     check_block(driver)
-    frames = driver.find_elements(By.ID, "LoginActionFrame")
-    if frames:
-        try:
-            driver.switch_to.frame(frames[0])
-            check_block(driver)
-        finally:
-            driver.switch_to.default_content()
     return (driver.find_elements(By.CSS_SELECTOR, TOP)
             and driver.find_elements(By.ID, "MyMenuFrm")
             and driver.find_elements(By.ID, "MainFrm"))
