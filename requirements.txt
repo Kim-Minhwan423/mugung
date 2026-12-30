@@ -3,3 +3,4 @@ gspread
 webdriver-manager
 oauth2client
 gspread-formatting
+undetected-chromedriver
