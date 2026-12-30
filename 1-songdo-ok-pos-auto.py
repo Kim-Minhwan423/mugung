@@ -1,590 +1,373 @@
-import os
+"""무궁 송도 OKPOS 정산. 기존 YML은 실제 반영, --dry-run은 조회 전용."""
+import argparse
 import base64
-import tempfile
+import json
+import logging
+import os
+import re
 import time
+from collections import Counter
+
 import gspread
-import traceback
-from oauth2client.service_account import ServiceAccountCredentials
 from selenium import webdriver
-from selenium.webdriver.common.by import By
+from selenium.common.exceptions import (
+    NoSuchFrameException, StaleElementReferenceException, TimeoutException,
+    WebDriverException,
+)
 from selenium.webdriver.chrome.service import Service as ChromeService
-from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
 from webdriver_manager.chrome import ChromeDriverManager
-TIMEOUT = 10
 
-# =====================================================
-# 숫자 안전 추출
-# =====================================================
-def get_int(driver, xpath, default=0):
+LOG = logging.getLogger("songdo")
+TIMEOUT = 20
+LOGIN = "https://okasp.okpos.co.kr/login/login_form.jsp"
+BUTTON = "#loginForm > div:nth-child(4) > div:nth-child(5) > img"
+TOP = "#divTopFrameHead > div:nth-child(2) > div:nth-child(2)"
+POPUP = "body > div:nth-child(3) > div:nth-child(2) > button:nth-child(1)"
+FRAME = "iframe[id^='myTab1PageFrm']"
+ROOT = '//*[@id="mySheet1-table"]/tbody/tr[3]'
+DAILY_ROWS = ROOT + "/td[2]/div/div[1]/table/tbody/tr"
+ITEM_ROWS = ROOT + "/td/div/div[1]/table/tbody/tr"
+
+CODE_TO_CELL = {
+    "000001": "C38", "000056": "C38",
+    "000002": "C39", "000059": "C39",
+    "000057": "C42", "000003": "C42",
+    "000058": "AB38", "000004": "AB38",
+    "000009": "N41", "000074": "N41",
+
+    "000005": "N38", "000006": "N45", "000007": "C40",
+    "000008": "C41", "000010": "C44", "000011": "C43",
+    "000012": "AB40", "000013": "N40", "000014": "N44",
+    "000015": "AB39", "000016": "N39",
+
+    "000026": "AO39", "000027": "AO40", "000028": "AO43",
+    "000029": "AO42", "000030": "AO41", "000031": "AO38",
+
+    "000032": "AZ38", "000033": "AZ39", "000034": "AZ40",
+    "000035": "AZ42", "000036": "AZ41", "000037": "AZ43",
+    "000038": "AZ44", "000039": "AZ45", "000040": "AO45",
+
+    "000041": "AB42", "000042": "AB41", "000043": "AB43",
+    "000044": "AB44", "000045": "AB45", "000046": "C45"
+}
+
+# 금액으로 계산해야 하는 상품
+SPECIAL_PRICES = {
+    "000041": 2000, "000042": 2000, "000043": 2000,
+    "000044": 3000,
+    "000026": 28000, "000027": 28000,
+    "000028": 22000,
+    "000030": 18000, "000031": 18000
+}
+
+
+def require(key):
+    value = os.getenv(key)
+    if not value:
+        raise RuntimeError(f"환경변수 누락: {key}")
+    return value
+
+
+def open_book():
+    # JSON을 메모리에서만 사용. 인증키나 JSON 원문은 출력하지 않는다.
     try:
-        txt = WebDriverWait(driver, TIMEOUT).until(
-            EC.presence_of_element_located((By.XPATH, xpath))
-        ).text.replace(",", "").strip()
-        return int(txt) if txt.isdigit() else default
-    except:
-        return default
-# =====================================================
-# OKPOS 공지 / 팝업 닫기
-# =====================================================
-# =====================================================
-# OKPOS 모든 팝업 닫기 (안전 버전)
-# =====================================================
-# =====================================================
-# OKPOS 팝업 + 배경 완전 제거
-# =====================================================
-def close_okpos_popup(driver):
-    driver.switch_to.default_content()
-
-    popup_buttons = [
-        "body > div:nth-child(3) > div:nth-child(2) > button:nth-child(1)",
-        "body > div:nth-child(3) > div:nth-child(2) > button:nth-child(1)"
-    ]
-
-    # 버튼은 있으면 무조건 누른다 (여러 번 시도)
-    for _ in range(3):
-        for sel in popup_buttons:
-            try:
-                btn = WebDriverWait(driver, TIMEOUT).until(
-                    EC.element_to_be_clickable((By.CSS_SELECTOR, sel))
-                )
-                driver.execute_script("arguments[0].click();", btn)
-                time.sleep(0.3)
-                print(f"[INFO] 팝업 닫기 클릭: {sel}")
-            except:
-                pass
-
-    # ✅ 배경 오버레이가 사라질 때까지 대기
-    try:
-        WebDriverWait(driver, TIMEOUT).until(
-            EC.invisibility_of_element_located(
-                (By.CSS_SELECTOR, "[id^='divPopupBackground']")
-            )
-        )
-        print("[INFO] 팝업 배경 제거 완료")
-    except:
-        print("[WARN] 팝업 배경 대기 타임아웃 (진행)")
-# =====================================================
-# OKPOS fnSearch 안전 실행 (MainFrm 내부 iframe 대응)
-# =====================================================
-def okpos_fn_search(driver):
-    driver.switch_to.default_content()
-
-    # 1️⃣ MainFrm 진입
-    WebDriverWait(driver, TIMEOUT).until(
-        EC.frame_to_be_available_and_switch_to_it("MainFrm")
-    )
-    
-    driver.execute_script(
-        "arguments[0].click();",
-        WebDriverWait(driver, TIMEOUT).until(
-            EC.presence_of_element_located((By.ID, "myTab1_tabTitle_0"))
-        )
-    )
-    # 2️⃣ 내부 iframe 진입 (fnSearch가 정의된 곳)
-    inner_iframe = WebDriverWait(driver, TIMEOUT).until(
-        EC.frame_to_be_available_and_switch_to_it(
-            (By.CSS_SELECTOR, "iframe[id^='myTab1PageFrm']")
-        )
-    )
-
-    # 3️⃣ fnSearch 실행 (이제 정의되어 있음)
-    driver.execute_script("fnSearch();")
-    time.sleep(2)
-
-    print("[INFO] fnSearch 실행 완료 (inner iframe)")
-
-def okpos_fn_search2(driver):
-    driver.switch_to.default_content()
-
-    # 1️⃣ MainFrm 진입
-    WebDriverWait(driver, TIMEOUT).until(
-        EC.frame_to_be_available_and_switch_to_it("MainFrm")
-    )
-    
-    driver.execute_script(
-        "arguments[0].click();",
-        WebDriverWait(driver, TIMEOUT).until(
-            EC.presence_of_element_located((By.ID, "myTab1_tabTitle_5"))
-        )
-    )
-    # 2️⃣ 내부 iframe 진입 (fnSearch가 정의된 곳)
-    inner_iframe = WebDriverWait(driver, TIMEOUT).until(
-        EC.frame_to_be_available_and_switch_to_it(
-            (By.CSS_SELECTOR, "iframe[id^='myTab1PageFrm']")
-        )
-    )
-
-    # 3️⃣ fnSearch 실행 (이제 정의되어 있음)
-    driver.execute_script("fnSearch(1);")
-    time.sleep(2)
-
-    print("[INFO] fnSearch 실행 완료 (inner iframe)")
-# =====================================================
-# 일별종합 데이터 추출
-# =====================================================
-def extract_daily_summary(driver, sheet):
-    driver.switch_to.default_content()
-    WebDriverWait(driver, TIMEOUT).until(
-        EC.frame_to_be_available_and_switch_to_it("MainFrm")
-    )
-    inner_iframe = WebDriverWait(driver, TIMEOUT).until(
-        EC.presence_of_element_located(
-            (By.CSS_SELECTOR, "iframe[id^='myTab1PageFrm']")
-        )
-    )
-    driver.switch_to.frame(inner_iframe)
-    data_map = {
-        "현금": '//*[@id="mySheet1-table"]/tbody/tr[3]/td[2]/div/div[1]/table/tbody/tr[2]/td[21]',
-        "현금영수증": '//*[@id="mySheet1-table"]/tbody/tr[3]/td[2]/div/div[1]/table/tbody/tr[2]/td[22]',
-        "테이블수": '//*[@id="mySheet1-table"]/tbody/tr[3]/td[2]/div/div[1]/table/tbody/tr[2]/td[9]',
-        "총매출": '//*[@id="mySheet1-table"]/tbody/tr[3]/td[2]/div/div[1]/table/tbody/tr[2]/td[4]'
-    }
-
-    # 1️⃣ 값 수집
-    values = {}
-    for k, xp in data_map.items():
-        values[k] = get_int(driver, xp)
-
-    total = values["총매출"]
-    cash = values["현금"]
-    cash_receipt = values["현금영수증"]
-
-    # 2️⃣ 카드매출 계산
-    card = max(0, total - cash - cash_receipt)
-
-    # 3️⃣ 시트 반영
-    sheet.batch_update([
-        {"range": "E3", "values": [[card]]},          # 카드 (계산값)
-        {"range": "E5", "values": [[cash]]},          # 현금
-        {"range": "E6", "values": [[cash_receipt]]},  # 현금영수증
-        {"range": "D33", "values": [[values["테이블수"]]]},
-        {"range": "E33", "values": [[total]]},
-    ])
-
-    print("[INFO] 일별종합 데이터 업데이트 완료")
-
-# =====================================================
-# 재고 처리
-# =====================================================
-def process_inventory(driver, sheet_inventory):
-
-    code_to_cell = {
-        "000001": "C38", "000056": "C38",
-        "000002": "C39", "000059": "C39",
-        "000057": "C42", "000003": "C42",
-        "000058": "AB38", "000004": "AB38",
-        "000009": "N41", "000074": "N41",
-
-        "000005": "N38", "000006": "N45", "000007": "C40",
-        "000008": "C41", "000010": "C44", "000011": "C43",
-        "000012": "AB40", "000013": "N40", "000014": "N44",
-        "000015": "AB39", "000016": "N39",
-
-        "000026": "AO39", "000027": "AO40", "000028": "AO43",
-        "000029": "AO42", "000030": "AO41", "000031": "AO38",
-
-        "000032": "AZ38", "000033": "AZ39", "000034": "AZ40",
-        "000035": "AZ42", "000036": "AZ41", "000037": "AZ43",
-        "000038": "AZ44", "000039": "AZ45", "000040": "AO45",
-
-        "000041": "AB42", "000042": "AB41", "000043": "AB43",
-        "000044": "AB44", "000045": "AB45", "000046": "C45"
-    }
-
-    # 금액으로 계산해야 하는 상품
-    special_prices = {
-        "000041": 2000, "000042": 2000, "000043": 2000,
-        "000044": 3000,
-        "000026": 28000, "000027": 28000,
-        "000028": 22000,
-        "000030": 18000, "000031": 18000
-    }
-
-    base = '//*[@id="mySheet1-table"]/tbody/tr[3]/td/div/div[1]/table/tbody'
-
-    # 전체 행 가져오기
-    rows = driver.find_elements(By.XPATH, f"{base}/tr")
-    
-    # =================================================
-    # 21~24번째 행 실제 HTML 확인
-    # =================================================
-    print("========================================")
-    print("[DEBUG] 행별 실제 HTML 확인")
-
-    for i in range(19, 25):
-
-        try:
-            row_element = driver.find_element(
-                By.XPATH, f"{base}/tr[{i}]"
-            )
-
-            print(f"\n========== TR[{i}] ==========")
-
-            print(
-                "[TEXT]",
-                repr(row_element.text)
-            )
-
-            print(
-                "[CLASS]",
-                row_element.get_attribute("class")
-            )
-
-            print(
-                "[OUTER HTML]",
-                row_element.get_attribute("outerHTML")[:10000]
-            )
-
-        except Exception as e:
-            print(f"[ERROR] TR[{i}]:", e)
-
-    print("========================================")
-    # =================================================
-    # 셀 합산용
-    # =================================================
-    cell_qty_map = {
-        cell: 0 for cell in set(code_to_cell.values())
-    }
-
-    # =================================================
-    # 기존 재고 데이터 추출
-    # =================================================
-    for row in range(2, len(rows) + 1):
-
-        if row == 2:
-            code_col = 6
-            qty_col = 8
-            price_col = 9
-
-        else:
-            code_col = 5
-            qty_col = 7
-            price_col = 8
-
-        try:
-            # 코드 추출: .text 대신 textContent 사용
-            code_element = driver.find_element(
-                By.XPATH,
-                f"{base}/tr[{row}]/td[{code_col}]"
-            )
-
-            code = "".join(
-                code_element.get_attribute("textContent").split()
-            )
-
-            if code not in code_to_cell:
-                continue
-
-            # 수량 추출
-            qty_element = driver.find_element(
-                By.XPATH,
-                f"{base}/tr[{row}]/td[{qty_col}]"
-            )
-
-            qty_text = (
-                qty_element.get_attribute("textContent")
-                .replace(",", "")
-                .strip()
-            )
-
-            qty_value = int(qty_text) if qty_text.isdigit() else 0
-
-            # 금액 추출
-            price_element = driver.find_element(
-                By.XPATH,
-                f"{base}/tr[{row}]/td[{price_col}]"
-            )
-
-            price_text = (
-                price_element.get_attribute("textContent")
-                .replace(",", "")
-                .strip()
-            )
-
-            price_value = int(price_text) if price_text.isdigit() else 0
-
-            if code in special_prices:
-                qty = (
-                    price_value // special_prices[code]
-                    if price_value else 0
-                )
-
-            else:
-                qty = qty_value
-
-            cell = code_to_cell[code]
-
-            cell_qty_map[cell] += qty
-
-            print(f"OKPOS → {code} → {qty} → {cell}")
-
-        except Exception as e:
-            print(f"row {row} 오류:", e)
-
-    # =================================================
-    # 구글시트 업데이트
-    # =================================================
-    updates = []
-
-    for cell, qty in cell_qty_map.items():
-
-        updates.append({
-            "range": cell,
-            "values": [[qty]]
-        })
-
-    sheet_inventory.batch_update(updates)
-
-    print("[INFO] 재고 시트 업데이트 완료")
-
-
-# =====================================================
-# 메인
-# =====================================================
-def main():
-    driver = None
-    try:
-        decoded = base64.b64decode(os.environ["SERVICE_ACCOUNT_JSON_BASE64"]).decode()
-        with tempfile.NamedTemporaryFile(mode="w", delete=False) as f:
-            f.write(decoded)
-            json_path = f.name
-
-        creds = ServiceAccountCredentials.from_json_keyfile_name(
-            json_path,
-            [
-                "https://spreadsheets.google.com/feeds",
-                "https://www.googleapis.com/auth/spreadsheets",
-                "https://www.googleapis.com/auth/drive"
-            ]
-        )
-        client = gspread.authorize(creds)
-        spreadsheet = client.open("송도 일일/월말 정산서")
-
-        sheet_report = spreadsheet.worksheet("송도")
-        sheet_inventory = spreadsheet.worksheet("재고")
-
-        # ========================================================
-        # Chrome 실행 환경 설정
-        # ========================================================
-
-        import json
-        from pathlib import Path
-
-        options = webdriver.ChromeOptions()
-
-        options.binary_location = (
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-        )
-
-        # ========================================================
-        # 기존 Chrome 일반 환경설정 가져오기
-        # ========================================================
-
-        pref_file = Path(
-            r"C:\Users\day9b\AppData\Local\Google\Chrome\User Data\Default\Preferences"
-        )
-
-        selected = {}
-
-        try:
-            with pref_file.open(encoding="utf-8-sig") as f:
-                settings = json.load(f)
-
-            print("[INFO] 기존 Chrome 환경설정 읽기 성공")
-
-            # 홈 버튼 표시 설정
-            home_button = settings.get(
-                "browser", {}
-            ).get("show_home_button")
-
-            if isinstance(home_button, bool):
-                selected["browser.show_home_button"] = home_button
-
-            # 다운로드 폴더 설정
-            download_dir = settings.get(
-                "download", {}
-            ).get("default_directory")
-
-            if (
-                isinstance(download_dir, str)
-                and os.path.isabs(download_dir)
-                and not download_dir.startswith("\\\\")
+        key = json.loads(base64.b64decode(require("SERVICE_ACCOUNT_JSON_BASE64")))
+        client = gspread.service_account_from_dict(key)
+    except (ValueError, TypeError, KeyError):
+        raise RuntimeError("서비스 계정 인증 정보 형식 오류") from None
+    book = client.open("송도 일일/월말 정산서")
+    book.worksheet("송도")
+    book.worksheet("재고")
+    return book
+
+
+def number(row, col, label):
+    if len(row) < col:
+        raise ValueError(f"{label}: {col}열 누락")
+    text = row[col-1].strip()
+    if not re.fullmatch(r"-?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)", text):
+        raise ValueError(f"{label}: 빈칸 또는 숫자 형식 오류")
+    return int(text.replace(",", ""))
+
+
+def parse_daily(rows):
+    if len(rows) < 2:
+        raise ValueError("일별종합 2행 누락")
+    row = rows[1]
+    total = number(row, 4, "총매출")
+    tables = number(row, 9, "테이블 수")
+    cash = number(row, 21, "현금")
+    receipt = number(row, 22, "현금영수증")
+    card = total - cash - receipt
+    if min(total, tables, cash, receipt, card) < 0:
+        raise ValueError("일별종합 음수 또는 결제 합계 불일치. 원본 확인 필요")
+    return {"E3": card, "E5": cash, "E6": receipt, "D33": tables, "E33": total}
+
+
+def parse_items(rows):
+    totals = Counter()
+    unknown = set()
+    matched = 0
+    for i, row in enumerate(rows[1:], 2):
+        if not any(v.strip() for v in row):
+            continue
+        # 기존 IBSheet 표의 첫 상품 행은 이후 행보다 앞쪽에 셀이 하나 더 있다.
+        col = 6 if i == 2 else 5
+        code = "".join(row[col-1].split()) if len(row) >= col else ""
+        if code not in CODE_TO_CELL:
+            if any("".join(v.split()) in CODE_TO_CELL for v in row):
+                raise ValueError(f"상품 {i}행: 상품코드 열 위치가 달라졌습니다.")
+            if re.fullmatch(r"[0-9]{6}", code):
+                unknown.add(code)
+            elif len(row) >= col + 2 and row[col-1].strip() and any(
+                v.strip() in ("기본", "일반") for v in row[:col-1]
             ):
-                selected["download.default_directory"] = download_dir
-
-            # 다운로드 전 확인 설정
-            prompt_download = settings.get(
-                "download", {}
-            ).get("prompt_for_download")
-
-            if isinstance(prompt_download, bool):
-                selected["download.prompt_for_download"] = prompt_download
-
-            del settings
-
-        except (OSError, ValueError, AttributeError) as e:
-            print(f"[WARN] Chrome 환경설정 읽기 실패: {e}")
-
-        # ========================================================
-        # 선택한 설정만 Selenium 임시 프로필에 적용
-        # ========================================================
-
-        if selected:
-            options.add_experimental_option("prefs", selected)
-
-            print("[INFO] Chrome 환경설정 적용 요청 완료")
-
-            for key in selected:
-                print(f"[DEBUG] 적용 설정: {key}")
-
+                raise ValueError(f"상품 {i}행: 코드 형식 오류")
+            continue
+        if code in SPECIAL_PRICES:
+            amount = number(row, col+3, f"{i}행 {code} 금액")
+            if amount < 0:
+                raise ValueError(f"{i}행 {code}: 음수 판매액 확인 필요")
+            qty, remainder = divmod(amount, SPECIAL_PRICES[code])
+            if remainder:
+                LOG.warning("%s 금액이 단가의 배수가 아님. 기존 정수 나눗셈 적용", code)
         else:
-            print("[INFO] Chrome 기본 환경설정 사용")
+            qty = number(row, col+2, f"{i}행 {code} 수량")
+            if qty < 0:
+                raise ValueError(f"{i}행 {code}: 음수 수량 확인 필요")
+        totals[CODE_TO_CELL[code]] += qty
+        matched += 1
+    if unknown:
+        LOG.warning("기존 매핑에 없어 제외한 코드: %s", ", ".join(sorted(unknown)))
+    if not matched:
+        raise ValueError("등록된 상품 행이 없어 시트 반영 중단")
+    return {cell: qty for cell, qty in sorted(totals.items()) if qty != 0}
 
-        # ========================================================
-        # Chrome 실행
-        # ========================================================
 
-        driver = webdriver.Chrome(
-            service=ChromeService(ChromeDriverManager().install()),
-            options=options
-        )
+def build_payload(sales, items):
+    if set(sales) != {"E3", "E5", "E6", "D33", "E33"}:
+        raise ValueError("필수 매출 셀 누락")
+    if not set(items).issubset(CODE_TO_CELL.values()):
+        raise ValueError("미등록 재고 셀")
+    if sales["E33"] > 0 and not any(items.values()):
+        raise ValueError("매출은 있는데 유효 재고 수량이 없습니다.")
+    data = []
+    for tab, values in (("송도", sales), ("재고", items)):
+        for cell, value in values.items():
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{tab} {cell}: 값 확인 필요")
+            if tab == "재고" and value == 0:
+                continue
+            data.append({"range": f"'{tab}'!{cell}", "values": [[value]]})
+    return {"valueInputOption": "RAW", "data": data}
 
-        driver.set_page_load_timeout(120)
 
-        print("[INFO] Chrome 실행 성공")
-        print("[DEBUG] Chrome 버전:", driver.capabilities["browserVersion"])
+def start_chrome():
+    options = webdriver.ChromeOptions()
+    options.binary_location = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+    service = ChromeService(ChromeDriverManager().install())
+    return webdriver.Chrome(service=service, options=options)
+
+
+def wait(driver, condition, label, seconds=TIMEOUT):
+    try:
+        return WebDriverWait(
+            driver, seconds, poll_frequency=0.35,
+            ignored_exceptions=(StaleElementReferenceException, NoSuchFrameException),
+        ).until(condition)
+    except TimeoutException as exc:
+        raise RuntimeError(f"{label} 대기 시간 초과 ({seconds}초)") from exc
+
+
+def check_block(driver):
+    title = driver.execute_script("return document.title || '';")
+    if ("Attention Required! | Cloudflare" in title
+            or "Sorry, you have been blocked" in driver.page_source):
+        raise RuntimeError("Cloudflare 로그인 요청 차단 확인. 재시도 없이 종료")
+
+
+def login_ready(driver):
+    driver.switch_to.default_content()
+    check_block(driver)
+    frames = driver.find_elements(By.ID, "LoginActionFrame")
+    if frames:
         try:
-            driver.get("https://okasp.okpos.co.kr/login/login_form.jsp")
-        except Exception:
-            print("[WARN] 페이지 로드 타임아웃, DOM 기준 진행")
+            driver.switch_to.frame(frames[0])
+            check_block(driver)
+        finally:
+            driver.switch_to.default_content()
+    return (driver.find_elements(By.CSS_SELECTOR, TOP)
+            and driver.find_elements(By.ID, "MyMenuFrm")
+            and driver.find_elements(By.ID, "MainFrm"))
 
-        WebDriverWait(driver, 10).until(EC.presence_of_element_located((By.ID, "user_id")))
-        driver.find_element(By.ID, "user_id").send_keys(os.getenv("SONGDO_OK_POS_ID"))
-        driver.find_element(By.ID, "user_pwd").send_keys(os.getenv("SONGDO_OK_POS_PW"))
 
-        # 기존 로그인 버튼 찾기
-        login_button = WebDriverWait(driver, 10).until(
-            EC.element_to_be_clickable((
-                By.CSS_SELECTOR,
-                "#loginForm > div:nth-child(4) > div:nth-child(5) > img"
-            ))
-        )
+def login(driver, user, password):
+    driver.set_page_load_timeout(120)
+    driver.get(LOGIN)
+    check_block(driver)
+    for element_id, value in (("user_id", user), ("user_pwd", password)):
+        field = wait(driver, EC.visibility_of_element_located((By.ID, element_id)), element_id)
+        field.clear()
+        field.send_keys(value)
+    wait(driver, EC.element_to_be_clickable((By.CSS_SELECTOR, BUTTON)), "로그인 버튼").click()
+    LOG.info("로그인 요청 완료")
+    wait(driver, login_ready, "로그인 후 상단 메뉴와 프레임", 30)
+    LOG.info("OKPOS 메인 화면 확인")
 
-        # ========================================================
-        # 로그인 버튼 클릭
-        # ========================================================
 
-        print("[INFO] 로그인 버튼 클릭 시작")
+def open_reports(driver):
+    driver.switch_to.default_content()
 
-        login_button.click()
+    clicked = set()
 
-        print("[INFO] 로그인 버튼 클릭 완료")
+    def clear_popup(d):
+        for btn in d.find_elements(By.CSS_SELECTOR, POPUP):
+            if btn.is_displayed() and btn.is_enabled():
+                if btn.id not in clicked:
+                    btn.click()
+                    clicked.add(btn.id)
+                return False
+        return not any(el.is_displayed() for el in
+                       d.find_elements(By.CSS_SELECTOR, "[id^='divPopupBackground']"))
 
-        # 기존 로그인 응답 대기 시간 유지
-        time.sleep(8)
+    wait(driver, clear_popup, "공지 팝업 닫기")
+    wait(driver, EC.element_to_be_clickable((By.CSS_SELECTOR, TOP)), "즐겨찾기").click()
+    wait(driver, EC.frame_to_be_available_and_switch_to_it("MyMenuFrm"), "즐겨찾기 프레임")
+    menu = wait(driver, EC.presence_of_element_located((By.ID, "sd3")), "일별종합 메뉴")
+    driver.execute_script("arguments[0].click();", menu)
+    driver.switch_to.default_content()
 
-        # ========================================================
-        # 로그인 성공 여부 진단
-        # ========================================================
 
-        driver.switch_to.default_content()
+def switch_report(driver, tab):
+    driver.switch_to.default_content()
+    wait(driver, EC.frame_to_be_available_and_switch_to_it("MainFrm"), "메인 프레임")
+    title = wait(driver, EC.presence_of_element_located(
+        (By.ID, f"myTab1_tabTitle_{tab}")), f"탭 {tab}")
+    driver.execute_script("arguments[0].click();", title)
 
-        print("========================================")
-        print("[DEBUG] 현재 URL:", driver.current_url)
-        print("[DEBUG] 현재 제목:", driver.title)
-        print("[DEBUG] 열린 창 개수:", len(driver.window_handles))
+    def active_frame(d):
+        visible = [f for f in d.find_elements(By.CSS_SELECTOR, FRAME) if f.is_displayed()]
+        if len(visible) == 1:
+            return visible[0]
+        return False
 
-        print("[DEBUG] 로그인 입력창:",
-              len(driver.find_elements(By.ID, "user_id")))
+    frame = wait(driver, active_frame, f"탭 {tab} 활성 프레임")
+    driver.switch_to.frame(frame)
+    wait(driver, lambda d: d.execute_script(
+        "return document.readyState === 'complete' && typeof window.fnSearch === 'function';"
+    ), f"탭 {tab} 조회 함수")
 
-        print("[DEBUG] 상단 메뉴:",
-              len(driver.find_elements(By.ID, "divTopFrameHead")))
 
-        print("[DEBUG] MyMenuFrm:",
-              len(driver.find_elements(By.ID, "MyMenuFrm")))
+# 이미 표시된 이전 표를 즉시 채택하지 않도록 조회 후 표의 변경을 확인한다.
+START_QUERY = """
+const root = '#mySheet1-table';
+if (window.__songdoWatch) window.__songdoWatch.disconnect();
+window.__songdoChanged = false;
+const watch = new MutationObserver(records => {
+  for (const rec of records) {
+    const node = rec.target.nodeType === 1 ? rec.target : rec.target.parentElement;
+    const hasTable = n => n.nodeType === 1 && (n.matches(root) || n.querySelector(root));
+    if ((node && node.closest(root)) || Array.from(rec.addedNodes).some(hasTable)) {
+      window.__songdoChanged = true;
+      break;
+    }
+  }
+});
+watch.observe(document.body, {subtree:true, childList:true, characterData:true});
+window.__songdoWatch = watch;
+if (arguments[0] === 0) window.fnSearch(); else window.fnSearch(1);
+"""
 
-        print("[DEBUG] MainFrm:",
-              len(driver.find_elements(By.ID, "MainFrm")))
+READ_ROWS = """
+if (!window.__songdoChanged || document.readyState !== 'complete'
+    || (window.jQuery && window.jQuery.active > 0)) return null;
+const result = document.evaluate(arguments[0], document, null,
+                                 XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+const rows = [];
+for (let i=0; i < result.snapshotLength; i++) {
+  const row = result.snapshotItem(i);
+  rows.push(Array.from(row.cells, cell => cell.textContent.trim()));
+}
+return rows;
+"""
 
-        frames = driver.find_elements(By.TAG_NAME, "iframe")
 
-        for i, frame in enumerate(frames):
-            print(
-                f"[DEBUG] iframe[{i}] "
-                f"id={frame.get_attribute('id')}"
-            )
+def query(driver, tab):
+    label = "일별종합" if tab == 0 else "상품별 일매출"
+    xpath = DAILY_ROWS if tab == 0 else ITEM_ROWS
+    parse = parse_daily if tab == 0 else parse_items
+    switch_report(driver, tab)
+    LOG.info("%s 조회 시작", label)
+    driver.execute_script(START_QUERY, tab)
+    previous = None
+    since = 0.0
+    reason = "조회 후 표 변경을 확인하지 못했습니다."
 
-        # 로그인 응답 확인
-        login_frames = driver.find_elements(
-            By.ID, "LoginActionFrame"
-        )
+    def stable(d):
+        nonlocal previous, since, reason
+        rows = d.execute_script(READ_ROWS, xpath)
+        if not rows or len(rows) < 2:
+            previous = None
+            return False
+        if rows != previous:
+            previous, since = rows, time.monotonic()
+            return False
+        if time.monotonic() - since < 1.0:
+            return False
+        try:
+            return (parse(rows), len(rows))
+        except ValueError as exc:
+            reason = str(exc)
+            return False
 
-        if login_frames:
-            try:
-                driver.switch_to.frame(login_frames[0])
-
-                result_title = driver.execute_script(
-                    "return document.title;"
-                )
-
-                result_html = driver.page_source
-
-                print("[DEBUG] 로그인 응답 제목:", result_title)
-
-                if (
-                    "Sorry, you have been blocked" in result_html
-                    or "Attention Required! | Cloudflare" in result_title
-                ):
-                    raise RuntimeError(
-                        "Cloudflare 로그인 요청 차단 확인"
-                    )
-
-            finally:
-                driver.switch_to.default_content()
-
-        print("========================================")
-
-        close_okpos_popup(driver)
-
-        # 즐겨찾기 → 일별종합
-        top_menu = WebDriverWait(driver, TIMEOUT).until(
-            EC.presence_of_element_located(
-                (By.CSS_SELECTOR, "#divTopFrameHead > div:nth-child(2) > div:nth-child(2)")
-            )
-        )
-        driver.execute_script("arguments[0].click();", top_menu)
-        time.sleep(3)
-        driver.switch_to.default_content()
-        WebDriverWait(driver, TIMEOUT).until(
-            EC.frame_to_be_available_and_switch_to_it("MyMenuFrm")
-        )
-        for _ in range(3):
-            try:
-                menu = WebDriverWait(driver, TIMEOUT).until(
-                    EC.presence_of_element_located((By.ID, "sd3"))
-                )
-                driver.execute_script("arguments[0].scrollIntoView({block:'center'});", menu)
-                time.sleep(0.3)
-                driver.execute_script("arguments[0].click();", menu)
-                break
-            except:
-                time.sleep(3)
-
-        okpos_fn_search(driver)
-        extract_daily_summary(driver, sheet_report)
-        okpos_fn_search2(driver)
-        process_inventory(driver, sheet_inventory)
-
-    except Exception:
-        traceback.print_exc()
-        raise
-
+    try:
+        result, count = WebDriverWait(driver, 30, poll_frequency=0.4).until(stable)
+    except TimeoutException as exc:
+        raise RuntimeError(f"{label} 검증 실패: {reason}") from exc
     finally:
-        if driver:
+        driver.switch_to.default_content()
+    LOG.info("%s 검증 완료 (표 %d행)", label, count)
+    return result
+
+
+def run(dry_run=False):
+    user = require("SONGDO_OK_POS_ID")
+    password = require("SONGDO_OK_POS_PW")
+    book = None if dry_run else open_book()
+    driver = start_chrome()
+    try:
+        LOG.info("Chrome %s 실행", driver.capabilities.get("browserVersion", ""))
+        login(driver, user, password)
+        open_reports(driver)
+        sales = query(driver, 0)
+        items = query(driver, 5)
+        payload = build_payload(sales, items)
+    finally:
+        try:
             driver.quit()
+        except WebDriverException:
+            LOG.warning("Chrome 종료 상태를 확인할 수 없습니다.")
+
+    LOG.info("매출 5셀, 재고 %d셀 검증 완료", len(items))
+    if dry_run:
+        LOG.info("조회 전용. Google Sheets 접속 및 변경 없음")
+        return
+    # 같은 스프레드시트의 두 탭을 한 번의 values.batchUpdate로 전송한다.
+    LOG.info("구글시트 일괄 반영 요청")
+    result = book.values_batch_update(payload)
+    if result.get("totalUpdatedCells") != len(payload["data"]):
+        raise RuntimeError("응답의 반영 셀 수 불일치. 재실행 전 시트를 확인하세요.")
+    LOG.info("송도 매출 및 재고 업데이트 완료 (%d셀)", result["totalUpdatedCells"])
 
 
 if __name__ == "__main__":
-    main()
-    
+    logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dry-run", action="store_true", help="시트 변경 없이 조회만 수행")
+    args = parser.parse_args()
+    run(dry_run=args.dry_run)
+
+
