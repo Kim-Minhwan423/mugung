@@ -139,14 +139,12 @@ def login_coupang_eats(driver, user_id, password):
 def close_coupang_popup(driver):
 
     popup_selectors = [
-        "#merchant-onboarding-body > div.dialog-modal-wrapper.ezi9xs118.css-1g106yu.e1gf2dph0 > div > div > div > div.css-rucxuz.ezi9xs112 > div",
-        "#merchant-onboarding-body > div.dialog-modal-wrapper.e462wnt15.css-1252kk2.e1gf2dph0 > div > div > div > div > div.css-2bi7a5.e462wnt4 > div",
-        "#merchant-onboarding-body > div.dialog-modal-wrapper.css-g20w7n.e1gf2dph0 > div > div > div > button"
+        "#merchant-onboarding-body > div.dialog-modal-wrapper.ewcwfst11.css-1fltowx.e1gf2dph0 > div > div > div > div.css-1qxt55j.ewcwfst2 > button.css-ralha4.ewcwfst1",
+        "#merchant-onboarding-body > div.dialog-modal-wrapper.css-g20w7n.e1gf2dph0 > div > div > div > button",
     ]
 
     for idx, selector in enumerate(popup_selectors, start=1):
         try:
-            time.sleep(100)
             logging.info(f"[팝업{idx}] 클릭 시도")
 
             element = WebDriverWait(driver, 2).until(
