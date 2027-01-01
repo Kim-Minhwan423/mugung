@@ -78,7 +78,7 @@ def get_chrome_driver():
     driver = Driver(
         browser="chrome",
         uc=True,
-        #headless=True,
+        headless=True,
         window_size="1280,960"
     )
 
@@ -110,7 +110,7 @@ def login_coupang_eats(driver, user_id, password):
     time.sleep(1)
 
     # 로그인 성공할 때까지 버튼 계속 누르기
-    for attempt in range(1, 4):
+    for attempt in range(1, 10):
         try:
             login_button = WebDriverWait(driver, 10).until(
                 EC.element_to_be_clickable((By.CSS_SELECTOR,
