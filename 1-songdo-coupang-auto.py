@@ -78,7 +78,7 @@ def get_chrome_driver():
     driver = Driver(
         browser="chrome",
         uc=True,
-        #headless=True,
+        headless=True,
         window_size="1280,960"
     )
 
