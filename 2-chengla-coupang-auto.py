@@ -168,7 +168,7 @@ def close_coupang_popup(driver):
     try:
         order_management_button = WebDriverWait(driver, 10).until(
             EC.element_to_be_clickable(
-                (By.CSS_SELECTOR, "#merchant-management > div > nav > div.css-hd12du.esf794x2 > ul > li:nth-child(5) > a")
+                (By.CSS_SELECTOR, "#merchant-management > div.css-1l8q109.e1qi3h640 > nav > div.css-p1lk7q.esf794x2 > ul > li:nth-child(5) > a")
             )
         )
         order_management_button.click()
@@ -181,7 +181,7 @@ def close_coupang_popup(driver):
     try:
         float_dropdown_button = WebDriverWait(driver, 10).until(
             EC.element_to_be_clickable(
-                (By.CSS_SELECTOR, "#merchant-management > div > div > div.management-scroll > div.management-page.p-2.p-md-4.p-lg-5.d-flex.flex-column > div > div > div > div > div.mt-4.sales-search-row > div.sales-search-filters-date-picker.css-18vw3vd.e4pgcj010 > div > div > svg")
+                (By.CSS_SELECTOR, "#merchant-management > div.css-1l8q109.e1qi3h640 > div > div.management-scroll > div.css-15wkh1f.e1qyck0i0 > div > div.order-page > div.sales-search-row.css-iwjvr0.e1d5jyyc0 > div.sales-search-filters-date-picker.css-18vw3vd.e4pgcj010 > div > div > svg")
             )
         )
         float_dropdown_button.click()
