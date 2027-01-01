@@ -186,7 +186,7 @@ def close_coupang_popup(driver):
         )
         float_dropdown_button.click()
         logging.info("펼쳐보기 버튼 클릭")
-        time.sleep(2)
+        time.sleep(200)
     except TimeoutException:
         raise RuntimeError("펼처보기가 나타나지 않아 스킵")
         
@@ -227,10 +227,7 @@ def click_today_and_search(driver):
 ###############################################################################
 def get_today_revenue(driver):
     revenue_selector = (
-        "#merchant-management > div > div > div.management-scroll > "
-        "div.management-page.p-2.p-md-4.p-lg-5.d-flex.flex-column > "
-        "div > div > div > div > div.summary-wrapper > div > "
-        "div.body-txt.summary-row > div.h1-txt > span:nth-child(1)"
+        "#merchant-management > div.css-1l8q109.e1qi3h640 > div > div.management-scroll > div.css-15wkh1f.e1qyck0i0 > div > div.order-page > div.summary-wrapper > div > div.body-txt.summary-row > div.h1-txt > span:nth-child(1)"
     )
     try:
         revenue_element = WebDriverWait(driver, 10).until(
@@ -255,11 +252,7 @@ def get_today_revenue(driver):
 ###############################################################################
 def expand_and_parse_order(driver, order_index):
     expand_selector = (
-        "#merchant-management > div > div > div.management-scroll > "
-        "div.management-page.p-2.p-md-4.p-lg-5.d-flex.flex-column > "
-        "div > div > div > div > div:nth-child(5) > "
-        f"div > ul.order-search-result-content.row > li:nth-child({order_index}) > "
-        "section.order-item.row.text-nowrap > div.order-price.col-4.col-md-3.text-right > button"
+        "#merchant-management > div.css-1l8q109.e1qi3h640 > div > div.management-scroll > div.css-15wkh1f.e1qyck0i0 > div > div.order-page > div:nth-child(4) > div > ul.order-search-result-content.row > li:nth-child(1) > section.order-item.row.text-nowrap > div.order-price.col-4.col-md-3.text-right > button"
     )
 
     expand_btn = None
@@ -378,7 +371,7 @@ def go_to_page_button(driver, page_number):
     old = driver.find_element(By.CSS_SELECTOR, selector)
     old_text = old.text
     pagination = driver.find_elements(By.CSS_SELECTOR,
-        "#merchant-management div.management-page div:nth-child(5) > div > div > div > div > ul > li > button")
+        "#merchant-management > div.css-1l8q109.e1qi3h640 > div > div.management-scroll > div.css-15wkh1f.e1qyck0i0 > div > div.order-page > div:nth-child(4) > div > div > div > div > ul > li:nth-child(5) > button")
     if not pagination:
         raise RuntimeError("페이지 버튼 영역 확인 실패")
     target = next((b for b in pagination if b.text.strip() == str(page_number)), None)
@@ -398,7 +391,6 @@ def go_to_page_button(driver, page_number):
     WebDriverWait(driver, 15).until(lambda d: d.find_element(By.CSS_SELECTOR, selector).text != old_text)
     logging.info(f"{page_number}페이지 변경 확인")
     return True
-
 
 
 ###############################################################################
