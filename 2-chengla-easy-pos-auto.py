@@ -244,9 +244,20 @@ def main():
         sales_analysis_tab = driver.find_element(
             By.CSS_SELECTOR, "#mainframe_childframe_form_divTop_img_TA_top_menu3 > div"
         )
-        sales_analysis_tab.click()
-        print("[INFO] 매출분석 탭 클릭 완료.")
-        time.sleep(1)
+        # 매출분석 탭 클릭 재시도
+        for attempt in range(1, 6):
+            try:
+                sales_analysis_tab.click()
+                print("[INFO] 매출분석 탭 클릭 완료.")
+                break
+
+            except ElementClickInterceptedException:
+                print(f"[WARN] 매출분석 탭 클릭 재시도 ({attempt}/5)")
+
+                if attempt == 5:
+                    raise
+
+                time.sleep(2)
 
         # 상품분석 탭 클릭
         WebDriverWait(driver, 10).until(
