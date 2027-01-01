@@ -218,7 +218,7 @@ def click_today_and_search(driver):
         )
         search_button.click()
         logging.info("조회 버튼 클릭")
-        time.sleep(300)
+        time.sleep(3)
     except TimeoutException:
         raise RuntimeError("조회 버튼을 찾지 못했습니다.")
 
