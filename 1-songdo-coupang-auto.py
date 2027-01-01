@@ -295,10 +295,13 @@ def expand_and_parse_order(driver, order_index):
     return parse_expanded_order(driver, order_index)
 
 def parse_expanded_order(driver, order_index):
-    try:
-        expanded_section = WebDriverWait(driver, 10).until(EC.visibility_of_element_located((
-            By.CSS_SELECTOR, f"ul.order-search-result-content.row > li:nth-child({order_index}).expanded section.order-details.initial-order-detail"
-        )))
+    try:    
+        expand_selector = (
+        f"ul.order-search-result-content.row > "
+        f"li:nth-child({order_index}) > "
+        "section.order-item > "
+        "div.order-price > button.order-expand-btn"
+    )
     except (NoSuchElementException, TimeoutException):
         raise RuntimeError(f"{order_index}번째 주문 상세 확인 실패")
 
