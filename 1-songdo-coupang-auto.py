@@ -157,7 +157,7 @@ def close_coupang_popup(driver):
             driver.execute_script("arguments[0].click();", element)
 
             logging.info(f"[팝업{idx}] 클릭 성공")
-            time.sleep(100)  # ✅ 1초 대기
+            time.sleep(1)  # ✅ 1초 대기
 
         except TimeoutException:
             logging.info(f"[팝업{idx}] 없음 또는 클릭 불가 → 스킵")
@@ -186,7 +186,7 @@ def close_coupang_popup(driver):
         )
         float_dropdown_button.click()
         logging.info("펼쳐보기 버튼 클릭")
-        time.sleep(2)
+        time.sleep(200)
     except TimeoutException:
         raise RuntimeError("펼처보기가 나타나지 않아 스킵")
         
