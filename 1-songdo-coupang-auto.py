@@ -335,6 +335,7 @@ def scrape_orders_in_page(driver):
     logging.info(f"현재 페이지 주문 {len(rows)}건")
     for i in range(1, len(rows) + 1):
         items = expand_and_parse_order(driver, i)
+        time.sleep(1)
         if not items:
             raise RuntimeError(f"{i}번째 주문 수집 실패: 시트 입력 중단")
         all_items.extend(items)
