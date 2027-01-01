@@ -250,35 +250,26 @@ def login(driver, user, password):
     
 def close_popups(driver):
     driver.switch_to.default_content()
-    selector = "body > div > div:nth-child(2) > button:nth-child(1)"
+    selector = "[id^='divPopupCloseButton'] > button"
 
-    def popup_open(d):
-        return any(el.is_displayed() for el in
-                   d.find_elements(By.CSS_SELECTOR, "[id^='divPopupBackground']"))
+    try:
+        wait(driver, EC.presence_of_element_located((By.CSS_SELECTOR, selector)),
+             "공지 팝업", 8)
+    except RuntimeError:
+        LOG.info("닫을 공지 팝업 없음")
+        return
 
-    time.sleep(3)  # 팝업이 뜰 시간
-    for n in range(1, 11):
-        if not popup_open(driver):
-            LOG.info("팝업 닫기 완료")
-            return
+    for _ in range(10):
         buttons = [b for b in driver.find_elements(By.CSS_SELECTOR, selector)
                    if b.is_displayed()]
         if not buttons:
-            break
+            LOG.info("팝업 닫기 완료")
+            return
         driver.execute_script("arguments[0].click();", buttons[-1])
-        LOG.info("공지 팝업 닫기 %d회", n)
         time.sleep(1)
 
-    if not popup_open(driver):
-        LOG.info("팝업 닫기 완료")
-        return
-
-    # 실패 원인 확인용: 화면에 보이는 버튼류 출력
-    for el in driver.find_elements(By.CSS_SELECTOR, "button, input[type='button'], img, a"):
-        if el.is_displayed():
-            LOG.info("후보: %s", el.get_attribute("outerHTML")[:200])
-    raise RuntimeError("공지 팝업을 닫지 못했습니다.")
-
+    LOG.warning("팝업이 남아 있지만 계속 진행합니다.")
+    
 def open_reports(driver):
     driver.switch_to.default_content()
     # 팝업에 가려져도 눌리도록 JavaScript로 즐겨찾기 클릭
