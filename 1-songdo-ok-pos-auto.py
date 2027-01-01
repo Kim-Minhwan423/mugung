@@ -492,7 +492,8 @@ def compare(a):
         raise Halt("결제 합계 불일치")
     a.blocks.extend(p.issues)
     if p.unknown:
-        a.blocks.append("미등록 코드가 있습니다. 상품 매핑 또는 비재고 제외 목록 확인 필요")
+        codes = ", ".join(sorted({r[0] for r in p.unknown}))
+        a.warnings.append(f"미등록 코드는 제외하고 반영: {codes}")
     if not p.mapped_rows:
         a.blocks.append("매핑된 상품 행 없음")
     if sales["E33"] and not any(p.totals.values()):
