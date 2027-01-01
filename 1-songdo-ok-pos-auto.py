@@ -278,9 +278,13 @@ def close_popups(driver):
         if el.is_displayed():
             LOG.info("후보: %s", el.get_attribute("outerHTML")[:200])
     raise RuntimeError("공지 팝업을 닫지 못했습니다.")
+
 def open_reports(driver):
-    close_popups(driver)  # 팝업을 먼저 닫고 메뉴 열기
-    wait(driver, EC.element_to_be_clickable((By.CSS_SELECTOR, TOP)), "즐겨찾기").click()
+    driver.switch_to.default_content()
+    # 팝업에 가려져도 눌리도록 JavaScript로 즐겨찾기 클릭
+    link = wait(driver, EC.presence_of_element_located(
+        (By.CSS_SELECTOR, "a[onclick*='fnMyMenuShowHide']")), "즐겨찾기")
+    driver.execute_script("arguments[0].click();", link)
     wait(driver, EC.frame_to_be_available_and_switch_to_it("MyMenuFrm"), "즐겨찾기 프레임")
     menu = wait(driver, EC.presence_of_element_located((By.ID, "sd3")), "일별종합 메뉴")
     driver.execute_script("arguments[0].click();", menu)
@@ -588,6 +592,7 @@ def run(a):
         LOG.info("Chrome %s 실행", driver.capabilities.get("browserVersion", ""))
         a.step("OKPOS 로그인")
         login(driver, user, password)
+        close_popups(driver)
         a.step("매출 메뉴 열기")
         open_reports(driver)
         a.step("일별종합 조회")
