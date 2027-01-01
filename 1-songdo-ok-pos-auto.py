@@ -185,7 +185,7 @@ def start_chrome():
     return Driver(
         browser="chrome",
         uc=True,
-        headless=False,  # UC 모드는 headless에서 탐지될 수 있음
+        #headless=False,  # UC 모드는 headless에서 탐지될 수 있음
         window_size="1180,980",
     )
 
