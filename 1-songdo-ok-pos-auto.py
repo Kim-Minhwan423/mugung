@@ -181,11 +181,11 @@ def parse_items(rows):
 
 
 def start_chrome():
-    LOG.info("SeleniumBase UC 모드 | Chrome | headless=False | 1180x980")
+    LOG.info("SeleniumBase UC 모드 | Chrome | 1180x980")
     return Driver(
         browser="chrome",
         uc=True,
-        #headless=False,  # UC 모드는 headless에서 탐지될 수 있음
+        headless=True,
         window_size="1180,980",
     )
 
