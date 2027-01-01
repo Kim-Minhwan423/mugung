@@ -146,6 +146,7 @@ def close_coupang_popup(driver):
 
     for idx, selector in enumerate(popup_selectors, start=1):
         try:
+            time.sleep(100)
             logging.info(f"[팝업{idx}] 클릭 시도")
 
             element = WebDriverWait(driver, 2).until(
