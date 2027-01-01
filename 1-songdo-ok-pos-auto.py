@@ -181,11 +181,11 @@ def parse_items(rows):
 
 
 def start_chrome():
-    LOG.info("SeleniumBase 일반 모드 | Chrome | headless=True | 1180x980")
+    LOG.info("SeleniumBase UC 모드 | Chrome | headless=False | 1180x980")
     return Driver(
         browser="chrome",
-        uc=False,
-        headless=True,
+        uc=True,
+        headless=False,  # UC 모드는 headless에서 탐지될 수 있음
         window_size="1180,980",
     )
 
@@ -237,7 +237,7 @@ def login_ready(driver):
 
 
 def login(driver, user, password):
-    driver.get(LOGIN)
+    driver.uc_open_with_reconnect(LOGIN, 4)  # 기존: driver.get(LOGIN)
     check_block(driver)
     for element_id, value in (("user_id", user), ("user_pwd", password)):
         field = wait(driver, EC.visibility_of_element_located((By.ID, element_id)), element_id)
