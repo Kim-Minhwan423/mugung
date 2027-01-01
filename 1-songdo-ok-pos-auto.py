@@ -247,6 +247,7 @@ def login(driver, user, password):
     LOG.info("로그인 요청 완료")
     wait(driver, login_ready, "로그인 후 상단 메뉴와 프레임", 30)
     LOG.info("OKPOS 메인 화면 확인")
+    time.sleep(500)
 
 
 def open_reports(driver):
