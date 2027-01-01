@@ -1,3 +1,4 @@
+from selenium.common.exceptions import ElementClickInterceptedException
 import os
 import time
 import gspread
