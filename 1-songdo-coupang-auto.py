@@ -295,25 +295,39 @@ def expand_and_parse_order(driver, order_index):
     return parse_expanded_order(driver, order_index)
 
 def parse_expanded_order(driver, order_index):
-    try:    
-        expand_selector = (
-        f"ul.order-search-result-content.row > "
-        f"li:nth-child({order_index}) > "
-        "section.order-item > "
-        "div.order-price > button.order-expand-btn"
-    )
+    try:
+        expanded_section = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((
+                By.CSS_SELECTOR,
+                f"ul.order-search-result-content.row > "
+                f"li:nth-child({order_index}).expanded > "
+                "section.order-details.initial-order-detail"
+            ))
+        )
+
     except (NoSuchElementException, TimeoutException):
-        raise RuntimeError(f"{order_index}번째 주문 상세 확인 실패")
+        raise RuntimeError(
+            f"{order_index}번째 주문 상세 확인 실패"
+        )
 
     item_elements = expanded_section.find_elements(
-        By.CSS_SELECTOR, "div.order-detail-list > div > div.col-12.col-md-9 > ul > li"
+        By.CSS_SELECTOR,
+        "div.order-detail-list ul.order-items > li"
     )
 
     results = []
+
     for idx, item_el in enumerate(item_elements, start=1):
         try:
-            name_el = item_el.find_element(By.CSS_SELECTOR, "div > div:nth-child(1)")
-            qty_el = item_el.find_element(By.CSS_SELECTOR, "div > div.col-2.text-nowrap")
+            name_el = item_el.find_element(
+                By.CSS_SELECTOR,
+                "div.order-detail-item > div.col-7"
+            )
+
+            qty_el = item_el.find_element(
+                By.CSS_SELECTOR,
+                "div.order-detail-item > div.col-2.text-nowrap"
+            )
 
             raw_name = name_el.text.strip()
             lines = raw_name.split('\n')
@@ -321,17 +335,20 @@ def parse_expanded_order(driver, order_index):
 
             item_qty = qty_el.text.strip()
 
-            # 원래 이름도 매핑용으로 기록
             results.append((item_name, item_qty))
-            logging.info(f"  - ({idx}) 품목명='{item_name}', 판매량='{item_qty}'")
+
+            logging.info(
+                f"  - ({idx}) 품목명='{item_name}', "
+                f"판매량='{item_qty}'"
+            )
 
         except Exception as e:
-            raise RuntimeError(f"{order_index}번째 주문의 {idx}번 품목 파싱 실패") from e
+            raise RuntimeError(
+                f"{order_index}번째 주문의 {idx}번 품목 파싱 실패"
+            ) from e
 
     return results
-
-
-
+    
 def scrape_orders_in_page(driver):
     rows = driver.find_elements(By.CSS_SELECTOR, "ul.order-search-result-content.row > li")
     all_items = []
@@ -371,32 +388,60 @@ def scrape_all_pages_by_buttons(driver):
 
 def go_to_page_button(driver, page_number):
     selector = "ul.order-search-result-content.row"
+
+    # 현재 페이지 주문 목록 저장
     old = driver.find_element(By.CSS_SELECTOR, selector)
     old_text = old.text
-    pagination = driver.find_elements(By.CSS_SELECTOR,
-        "#merchant-management > div.css-1l8q109.e1qi3h640 > div > div.management-scroll > div.css-15wkh1f.e1qyck0i0 > div > div.order-page > div:nth-child(4) > div > div > div > div > ul > li:nth-child(5) > button")
-    if not pagination:
-        raise RuntimeError("페이지 버튼 영역 확인 실패")
-    target = next((b for b in pagination if b.text.strip() == str(page_number)), None)
-    if target is None:
-        # 숫자 버튼이 더 이상 없더라도 다음 묶음 존재 여부는 확인해야 함
-        if any(b.text.strip().isdigit() and int(b.text.strip()) > page_number for b in pagination):
-            raise RuntimeError("페이지 번호 누락")
-        next_buttons = [b for b in pagination if (b.get_attribute("aria-label") or "").lower() in ("next", "next page", "다음", "다음 페이지")]
-        if any(b.is_enabled() and b.get_attribute("aria-disabled") != "true" for b in next_buttons):
-            target = next(b for b in next_buttons if b.is_enabled() and b.get_attribute("aria-disabled") != "true")
-        else:
-            # 확인되지 않은 페이지 끝은 안전하게 중단
-            if not next_buttons:
-                raise RuntimeError("마지막 페이지 여부를 확인할 수 없습니다. 페이지 버튼 HTML 확인 필요")
-            return False
-    target.click()
-    WebDriverWait(driver, 15).until(lambda d: d.find_element(By.CSS_SELECTOR, selector).text != old_text)
+
+    # 다음 페이지 버튼
+    next_button_selector = (
+        'button[data-at="next-btn"]'
+    )
+
+    try:
+        next_button = WebDriverWait(driver, 5).until(
+            EC.presence_of_element_located((
+                By.CSS_SELECTOR,
+                next_button_selector
+            ))
+        )
+
+    except TimeoutException:
+        raise RuntimeError("다음 페이지 버튼 확인 실패")
+
+    # 마지막 페이지 여부 확인
+    button_class = next_button.get_attribute("class") or ""
+
+    if (
+        "hide-btn" in button_class.split()
+        or not next_button.is_displayed()
+        or not next_button.is_enabled()
+        or next_button.get_attribute("aria-disabled") == "true"
+    ):
+        logging.info("마지막 페이지 도달")
+        return False
+
+    # 다음 페이지 버튼 클릭
+    driver.execute_script(
+        "arguments[0].scrollIntoView({block: 'center'});",
+        next_button
+    )
+
+    time.sleep(0.5)
+
+    next_button.click()
+
+    # 페이지 변경 확인
+    WebDriverWait(driver, 15).until(
+        lambda d: d.find_element(
+            By.CSS_SELECTOR, selector
+        ).text != old_text
+    )
+
     logging.info(f"{page_number}페이지 변경 확인")
+
     return True
-
-
-
+    
 ###############################################################################
 # 8. 구글 시트
 ###############################################################################
