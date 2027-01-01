@@ -186,7 +186,7 @@ def close_coupang_popup(driver):
         )
         float_dropdown_button.click()
         logging.info("펼쳐보기 버튼 클릭")
-        time.sleep(200)
+        time.sleep(2)
     except TimeoutException:
         raise RuntimeError("펼처보기가 나타나지 않아 스킵")
         
@@ -252,9 +252,9 @@ def get_today_revenue(driver):
 ###############################################################################
 def expand_and_parse_order(driver, order_index):
     expand_selector = (
-        "#merchant-management > div.css-1l8q109.e1qi3h640 > div > div.management-scroll > div.css-15wkh1f.e1qyck0i0 > div > div.order-page > div:nth-child(4) > div > ul.order-search-result-content.row > li:nth-child(1) > section.order-item.row.text-nowrap > div.order-price.col-4.col-md-3.text-right > button"
+        f"#merchant-management > div.css-1l8q109.e1qi3h640 > div > div.management-scroll > div.css-15wkh1f.e1qyck0i0 > div > div.order-page > div:nth-child(4) > div > ul.order-search-result-content.row > li:nth-child({order_index}) > section.order-item.row.text-nowrap > div.order-price.col-4.col-md-3.text-right > button"
     )
-
+    
     expand_btn = None
     try:
         # 버튼 대기를 10초로
