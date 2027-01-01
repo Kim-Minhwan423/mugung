@@ -13,16 +13,14 @@ import time
 from collections import Counter
 
 import gspread
-from selenium import webdriver
+from seleniumbase import Driver
 from selenium.common.exceptions import (
     NoSuchFrameException, StaleElementReferenceException, TimeoutException,
     WebDriverException,
 )
-from selenium.webdriver.chrome.service import Service as ChromeService
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
-from webdriver_manager.chrome import ChromeDriverManager
 
 LOG = logging.getLogger("songdo")
 TIMEOUT = 20
@@ -183,81 +181,14 @@ def parse_items(rows):
 
 
 def start_chrome():
-    profile_dir = os.getenv("CHROME_PROFILE_DIR", "").strip()
-    use_uc = os.getenv("CHROME_USE_UC", "true").lower() == "true"
-    headless = os.getenv("CHROME_HEADLESS", "false").lower() == "true"
-    custom_ua = os.getenv("CHROME_USER_AGENT", "").strip()
-    ver_env = os.getenv("CHROME_VERSION_MAIN", "").strip()
-    version_main = int(ver_env) if ver_env.isdigit() else None
-
-    def _apply_common(opts, is_uc=False):
-        env_binary = os.getenv("CHROME_BINARY", "").strip()
-        default_win = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-        if env_binary:
-            opts.binary_location = env_binary
-        elif os.name == "nt" and Path(default_win).exists():
-            opts.binary_location = default_win
-
-        if profile_dir:
-            Path(profile_dir).mkdir(parents=True, exist_ok=True)
-            opts.add_argument(f"--user-data-dir={profile_dir}")
-
-        opts.add_argument("--window-size=1180,980")
-        opts.add_argument("--lang=ko-KR")
-        opts.add_argument("--disable-dev-shm-usage")
-        opts.add_argument("--disable-infobars")
-
-        if headless:
-            opts.add_argument("--headless=new")
-            opts.add_argument("--disable-gpu")
-
-        if custom_ua:
-            opts.add_argument(f"--user-agent={custom_ua}")
-
-        if not is_uc:
-            opts.add_experimental_option("excludeSwitches", ["enable-automation"])
-            opts.add_experimental_option("useAutomationExtension", False)
-            opts.add_argument("--disable-blink-features=AutomationControlled")
-
-        if os.getenv("CHROME_NO_SANDBOX", "").lower() == "true":
-            opts.add_argument("--no-sandbox")
-
-    if use_uc:
-        try:
-            import undetected_chromedriver as uc
-            options = uc.ChromeOptions()
-            _apply_common(options, is_uc=True)
-            driver = uc.Chrome(
-                options=options,
-                use_subprocess=True,
-                version_main=version_main,
-            )
-            LOG.info(
-                "Chrome 실행 (uc | version_main=%s | headless=%s | profile=%s)",
-                version_main or "auto", headless, profile_dir or "임시",
-            )
-            return driver
-        except Exception as exc:
-            LOG.warning("uc 실행 실패 (%s) -> Selenium 폴백", type(exc).__name__)
-
-    options = webdriver.ChromeOptions()
-    _apply_common(options, is_uc=False)
-    service = ChromeService(ChromeDriverManager().install())
-    driver = webdriver.Chrome(service=service, options=options)
-
-    driver.execute_cdp_cmd(
-        "Page.addScriptToEvaluateOnNewDocument",
-        {
-            "source": """
-                Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-                window.chrome = window.chrome || { runtime: {} };
-                Object.defineProperty(navigator, 'languages', { get: () => ['ko-KR', 'ko', 'en-US', 'en'] });
-                Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
-            """
-        },
+    LOG.info("SeleniumBase 일반 모드 | Chrome | headless=True | 1180x980")
+    return Driver(
+        browser="chrome",
+        uc=False,
+        headless=True,
+        window_size="1180,980",
     )
-    LOG.info("Chrome 실행 (selenium | headless=%s | profile=%s)", headless, profile_dir or "임시")
-    return driver
+
 
 def wait(driver, condition, label, seconds=TIMEOUT):
     try:
@@ -269,42 +200,22 @@ def wait(driver, condition, label, seconds=TIMEOUT):
         raise RuntimeError(f"{label} 대기 시간 초과 ({seconds}초)") from exc
 
 
-BLOCK_MARKERS = (
-    "Attention Required! | Cloudflare",
-    "Just a moment...",
-    "Sorry, you have been blocked",
-    "Enable JavaScript and cookies to continue",
-    "cf-browser-verification",
-    "cf_chl_opt",
-    "challenges.cloudflare.com/turnstile",
-)
-
-
 def _page_has_block_marker(driver):
-    title = driver.execute_script("return document.title || '';") or ""
-    if any(m in title for m in BLOCK_MARKERS):
+    title = driver.execute_script("return document.title || '';")
+    if "Attention Required! | Cloudflare" in title or title.strip() == "Just a moment...":
         return True
-    html_src = driver.page_source or ""
-    return any(m in html_src for m in BLOCK_MARKERS)
+    text = driver.execute_script("return document.body ? document.body.innerText : '';")
+    return "Sorry, you have been blocked" in text or "Enable JavaScript and cookies to continue" in text
 
 
-def _raise_block(driver, scope):
-    try:
-        url = driver.current_url
-    except WebDriverException:
-        url = "<unknown>"
-    try:
-        title = driver.execute_script("return document.title || '';") or ""
-    except WebDriverException:
-        title = "<unknown>"
-    LOG.error("CF 차단 감지 | scope=%s | url=%s | title=%s", scope, url, title)
-    raise RuntimeError(f"Cloudflare 차단 확인 ({scope}) - url={url}")
+def _raise_block(scope):
+    raise RuntimeError(f"보안 확인 또는 차단 화면 감지 ({scope}). 재시도 없이 종료합니다.")
 
 
 def check_block(driver):
     driver.switch_to.default_content()
     if _page_has_block_marker(driver):
-        _raise_block(driver, "root")
+        _raise_block("root")
     for frame_id in ("LoginActionFrame", "MainFrm", "MyMenuFrm"):
         frames = driver.find_elements(By.ID, frame_id)
         if not frames:
@@ -312,10 +223,9 @@ def check_block(driver):
         try:
             driver.switch_to.frame(frames[0])
             if _page_has_block_marker(driver):
-                _raise_block(driver, frame_id)
-        except WebDriverException as exc:
-            if isinstance(exc, RuntimeError):
-                raise
+                _raise_block(frame_id)
+        except (NoSuchFrameException, StaleElementReferenceException):
+            LOG.debug("전환 중인 프레임 %s", frame_id)
         finally:
             driver.switch_to.default_content()
 
@@ -714,6 +624,3 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-
-
-
