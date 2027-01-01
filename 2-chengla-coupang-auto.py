@@ -2,19 +2,16 @@ import os
 import sys
 import re
 import time
-import datetime
 import logging
 import base64
 import json
+from collections import Counter
 from seleniumbase import Driver
 
 # Selenium
-from selenium import webdriver
 from selenium.common.exceptions import (
     NoSuchElementException,
     TimeoutException,
-    WebDriverException,
-    ElementClickInterceptedException
 )
 from selenium.webdriver.common.by import By
 
@@ -186,10 +183,10 @@ def close_coupang_popup(driver):
         )
         float_dropdown_button.click()
         logging.info("펼쳐보기 버튼 클릭")
-        time.sleep(200)
+        time.sleep(2)
     except TimeoutException:
         raise RuntimeError("펼처보기가 나타나지 않아 스킵")
-        
+
 ###############################################################################
 # 5. '오늘' 버튼 + '조회' 버튼
 ###############################################################################
@@ -251,66 +248,64 @@ def get_today_revenue(driver):
 # 7. 주문 목록 스크래핑 (페이지 버튼 이동, 무한)
 ###############################################################################
 def expand_and_parse_order(driver, order_index):
-    expand_selector = (
-        "#merchant-management > div.css-1l8q109.e1qi3h640 > div > div.management-scroll > div.css-15wkh1f.e1qyck0i0 > div > div.order-page > div:nth-child(4) > div > ul.order-search-result-content.row > li:nth-child(1) > section.order-item.row.text-nowrap > div.order-price.col-4.col-md-3.text-right > button"
+    row_selector = (
+        f"ul.order-search-result-content.row > li:nth-child({order_index})"
+    )
+    row = WebDriverWait(driver, 10).until(
+        EC.presence_of_element_located((By.CSS_SELECTOR, row_selector))
     )
 
-    expand_btn = None
-    try:
-        # 버튼 대기를 10초로
-        expand_btn = WebDriverWait(driver, 10).until(
-            EC.element_to_be_clickable((By.CSS_SELECTOR, expand_selector))
+    if "expanded" not in (row.get_attribute("class") or "").split():
+        button = WebDriverWait(driver, 10).until(
+            EC.element_to_be_clickable((
+                By.CSS_SELECTOR,
+                row_selector + " > section.order-item div.order-price > button.order-expand-btn"
+            ))
         )
-
-        # 스크롤
-        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", expand_btn)
-        time.sleep(1)
-
-        # 클릭
-        expand_btn.click()
+        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", button)
+        button.click()
         logging.info(f"{order_index}번째 주문 펼치기 버튼 클릭 성공")
 
-    except TimeoutException:
-        logging.warning(f"{order_index}번째 주문 펼치기 버튼을 찾지 못했습니다.")
-        return []
-    except ElementClickInterceptedException as e:
-        logging.info(f"{order_index}번째 주문 일반 클릭 실패: {e}")
-        logging.info("-> JS 클릭 재시도")
-        if expand_btn:
-            try:
-                time.sleep(1)
-                driver.execute_script("arguments[0].click();", expand_btn)
-                time.sleep(2)
-            except WebDriverException as e2:
-                logging.warning(f"{order_index}번째 주문 JS 클릭도 실패: {e2}")
-                return []
-        else:
-            logging.warning("expand_btn이 None이라 JS 클릭 불가능 -> 스킵")
-            return []
-    except WebDriverException as e:
-        logging.warning(f"{order_index}번째 주문 펼치기 클릭 오류: {e}")
-        return []
-
-    time.sleep(2)  # 펼치기 후 로딩
     return parse_expanded_order(driver, order_index)
+
 
 def parse_expanded_order(driver, order_index):
     try:
-        expanded_section = WebDriverWait(driver, 10).until(EC.visibility_of_element_located((
-            By.CSS_SELECTOR, f"ul.order-search-result-content.row > li:nth-child({order_index}).expanded section.order-details.initial-order-detail"
-        )))
-    except (NoSuchElementException, TimeoutException):
-        raise RuntimeError(f"{order_index}번째 주문 상세 확인 실패")
+        expanded_section = WebDriverWait(driver, 10).until(
+            EC.visibility_of_element_located((
+                By.CSS_SELECTOR,
+                f"ul.order-search-result-content.row > "
+                f"li:nth-child({order_index}).expanded > "
+                "section.order-details.initial-order-detail"
+            ))
+        )
 
-    item_elements = expanded_section.find_elements(
-        By.CSS_SELECTOR, "div.order-detail-list > div > div.col-12.col-md-9 > ul > li"
+    except (NoSuchElementException, TimeoutException):
+        raise RuntimeError(
+            f"{order_index}번째 주문 상세 확인 실패"
+        )
+
+    item_elements = WebDriverWait(driver, 10).until(
+        EC.presence_of_all_elements_located((
+            By.CSS_SELECTOR,
+            f"ul.order-search-result-content.row > li:nth-child({order_index}).expanded "
+            "section.order-details ul.order-items > li"
+        ))
     )
 
     results = []
+
     for idx, item_el in enumerate(item_elements, start=1):
         try:
-            name_el = item_el.find_element(By.CSS_SELECTOR, "div > div:nth-child(1)")
-            qty_el = item_el.find_element(By.CSS_SELECTOR, "div > div.col-2.text-nowrap")
+            name_el = item_el.find_element(
+                By.CSS_SELECTOR,
+                "div.order-detail-item > div.col-7"
+            )
+
+            qty_el = item_el.find_element(
+                By.CSS_SELECTOR,
+                "div.order-detail-item > div.col-2.text-nowrap"
+            )
 
             raw_name = name_el.text.strip()
             lines = raw_name.split('\n')
@@ -318,16 +313,19 @@ def parse_expanded_order(driver, order_index):
 
             item_qty = qty_el.text.strip()
 
-            # 원래 이름도 매핑용으로 기록
             results.append((item_name, item_qty))
-            logging.info(f"  - ({idx}) 품목명='{item_name}', 판매량='{item_qty}'")
+
+            logging.info(
+                f"  - ({idx}) 품목명='{item_name}', "
+                f"판매량='{item_qty}'"
+            )
 
         except Exception as e:
-            raise RuntimeError(f"{order_index}번째 주문의 {idx}번 품목 파싱 실패") from e
+            raise RuntimeError(
+                f"{order_index}번째 주문의 {idx}번 품목 파싱 실패"
+            ) from e
 
     return results
-
-
 
 def scrape_orders_in_page(driver):
     rows = driver.find_elements(By.CSS_SELECTOR, "ul.order-search-result-content.row > li")
@@ -341,7 +339,6 @@ def scrape_orders_in_page(driver):
             raise RuntimeError(f"{i}번째 주문 수집 실패: 시트 입력 중단")
         all_items.extend(items)
     return all_items
-
 
 
 def scrape_all_pages_by_buttons(driver):
@@ -368,30 +365,66 @@ def scrape_all_pages_by_buttons(driver):
 
 def go_to_page_button(driver, page_number):
     selector = "ul.order-search-result-content.row"
+
+    # 현재 페이지 주문 목록 저장
     old = driver.find_element(By.CSS_SELECTOR, selector)
     old_text = old.text
-    pagination = driver.find_elements(By.CSS_SELECTOR,
-        "#merchant-management > div.css-1l8q109.e1qi3h640 > div > div.management-scroll > div.css-15wkh1f.e1qyck0i0 > div > div.order-page > div:nth-child(4) > div > div > div > div > ul > li:nth-child(5) > button")
-    if not pagination:
-        raise RuntimeError("페이지 버튼 영역 확인 실패")
-    target = next((b for b in pagination if b.text.strip() == str(page_number)), None)
-    if target is None:
-        # 숫자 버튼이 더 이상 없더라도 다음 묶음 존재 여부는 확인해야 함
-        if any(b.text.strip().isdigit() and int(b.text.strip()) > page_number for b in pagination):
-            raise RuntimeError("페이지 번호 누락")
-        next_buttons = [b for b in pagination if (b.get_attribute("aria-label") or "").lower() in ("next", "next page", "다음", "다음 페이지")]
-        if any(b.is_enabled() and b.get_attribute("aria-disabled") != "true" for b in next_buttons):
-            target = next(b for b in next_buttons if b.is_enabled() and b.get_attribute("aria-disabled") != "true")
-        else:
-            # 확인되지 않은 페이지 끝은 안전하게 중단
-            if not next_buttons:
-                raise RuntimeError("마지막 페이지 여부를 확인할 수 없습니다. 페이지 버튼 HTML 확인 필요")
-            return False
-    target.click()
-    WebDriverWait(driver, 15).until(lambda d: d.find_element(By.CSS_SELECTOR, selector).text != old_text)
-    logging.info(f"{page_number}페이지 변경 확인")
-    return True
 
+    # 다음 페이지 버튼
+    next_button_selector = (
+        'button[data-at="next-btn"]'
+    )
+
+    try:
+        next_button = WebDriverWait(driver, 5).until(
+            EC.presence_of_element_located((
+                By.CSS_SELECTOR,
+                next_button_selector
+            ))
+        )
+
+    except TimeoutException:
+        raise RuntimeError("다음 페이지 버튼 확인 실패")
+
+    # 마지막 페이지 여부 확인
+    button_class = next_button.get_attribute("class") or ""
+
+    if (
+        "hide-btn" in button_class.split()
+        or not next_button.is_displayed()
+        or not next_button.is_enabled()
+        or next_button.get_attribute("aria-disabled") == "true"
+    ):
+        logging.info("마지막 페이지 도달")
+        return False
+
+    # 다음 페이지 버튼 클릭
+    driver.execute_script(
+        "arguments[0].scrollIntoView({block: 'center'});",
+        next_button
+    )
+
+    time.sleep(0.5)
+
+    next_button.click()
+
+    # 페이지 변경 확인
+    WebDriverWait(driver, 15).until(
+        lambda d: (
+            any(
+                button.text.strip() == str(page_number)
+                for button in d.find_elements(
+                    By.CSS_SELECTOR, "ul > li > button.active"
+                )
+            )
+            and d.find_element(By.CSS_SELECTOR, selector).text != old_text
+            and bool(d.find_elements(By.CSS_SELECTOR, selector + " > li"))
+        )
+    )
+
+    logging.info(f"{page_number}페이지 변경 확인")
+
+    return True
 
 ###############################################################################
 # 8. 구글 시트
@@ -410,53 +443,40 @@ def get_gspread_client_from_b64(service_account_json_b64):
     client = gspread.authorize(creds)
     return client
 
-def update_jaego_sheet(jaego_sheet, item_cell_map, item_quantity_map):
-    ranges = ["G38:G45", "R38:R45", "AH38:AH45", "AS38:AS45", "BD38:BD45"]
-    totals = {}
+def update_sheets(doc, mugeung_sheet, revenue, item_cell_map, item_quantity_map):
+    day = int(mugeung_sheet.acell("E1").value)
+    if not 1 <= day <= 31:
+        raise ValueError(f"E1 일자 오류: {day}")
+
+    matches = [
+        cell.row for cell in mugeung_sheet.range("U3:U33")
+        if str(cell.value).strip() == str(day)
+    ]
+    if len(matches) != 1:
+        raise RuntimeError(f"U열 일자 {day} 검색 결과: {len(matches)}건")
+
+    totals = Counter()
     for name, qty in item_quantity_map.items():
         if name not in item_cell_map:
             logging.warning(f"[재고] 미매핑 메뉴: {name} / {qty}")
             continue
-        cell = item_cell_map[name]
-        totals[cell] = totals.get(cell, 0) + qty
-    updates = []
-    for area in ranges:
-        col = re.match(r"[A-Z]+", area).group()
-        updates.append({"range": area, "values": [[totals.get(f"{col}{row}") or ""] for row in range(38, 46)]})
-    jaego_sheet.batch_update(updates, value_input_option="RAW")
+        totals[item_cell_map[name]] += qty
+
+    row = matches[0]
+    updates = [{"range": f"'청라'!X{row}", "values": [[revenue]]}]
+    for col in ("G", "R", "AH", "AS", "BD"):
+        updates.append({
+            "range": f"'재고'!{col}38:{col}45",
+            "values": [[totals.get(f"{col}{r}", "")] for r in range(38, 46)]
+        })
+
+    doc.values_batch_update({
+        "valueInputOption": "RAW",
+        "data": updates
+    })
+    logging.info(f"[청라] X{row} 매출액 {revenue:,}원 입력 완료")
     logging.info(f"[재고] {len(totals)}개 셀 입력 완료 (0은 공란)")
 
-
-def update_revenue_by_day(mugeung_sheet, revenue):
-    date_in_e1 = mugeung_sheet.acell('E1').value
-    if not date_in_e1:
-        raise RuntimeError("[청라] E1에 날짜가 없습니다.")
-
-    expected = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).date()
-    try:
-        sheet_date = datetime.date.fromisoformat(date_in_e1.strip())
-    except ValueError as e:
-        raise RuntimeError(f"E1 날짜 형식 확인 필요: {date_in_e1}") from e
-    if sheet_date != expected:
-        raise RuntimeError(f"조회일과 E1 날짜 불일치: {expected} / {sheet_date}")
-    day_str = str(sheet_date.day)
-    try:
-        day_str = str(int(day_str))
-    except ValueError:
-        raise RuntimeError(f"[청라] E1({date_in_e1})에서 일자 추출 실패.")
-
-    date_cells = mugeung_sheet.range('U3:U33')
-    found = False
-    for cell in date_cells:
-        if cell.value == day_str:
-            row_num = cell.row
-            mugeung_sheet.update_cell(row_num, 24, revenue)
-            logging.info(f"[청라] E1={date_in_e1} -> day={day_str}, X{row_num}={revenue}")
-            found = True
-            break
-
-    if not found:
-        raise RuntimeError(f"[청라] U열에서 일자 {day_str}를 찾지 못했습니다.")
 
 ###############################################################################
 # 9. 메인 실행 흐름
@@ -500,10 +520,6 @@ def main():
         client = get_gspread_client_from_b64(service_account_json_b64)
         doc = open_google_sheet_with_retry(client, "청라 일일/월말 정산서")
         mugeung_sheet = doc.worksheet("청라")
-        jaego_sheet = doc.worksheet("재고")
-
-        # 매출액
-        # 수량 검증 이후 매출 입력
 
         # 재고
         item_cell_map = {
@@ -543,19 +559,20 @@ def main():
             '소성주 750ml': 'AS45'
         }
 
-        item_quantity_map = {}
-        for (item_name, qty_text) in all_order_items:
-            m = re.search(r"(\d+)", qty_text)
-            if not m:
+        item_quantity_map = Counter()
+        for item_name, qty_text in all_order_items:
+            match = re.fullmatch(r"\s*(\d+)\s*개?\s*", qty_text)
+            if not match or int(match.group(1)) <= 0:
                 raise ValueError(f"수량 확인 실패: {item_name} / {qty_text}")
-            qty_num = int(m.group(1))
-            name_for_map = item_name.strip()
-            item_quantity_map[name_for_map] = item_quantity_map.get(name_for_map, 0) + qty_num
+            item_quantity_map[item_name.strip()] += int(match.group(1))
+
+        logging.info(f"[집계] 총 판매 수량: {sum(item_quantity_map.values())}개")
+        for name, qty in item_quantity_map.items():
+            logging.info(f"[집계] {name}: {qty}개")
 
         if today_revenue > 0 and not item_quantity_map:
             raise RuntimeError("매출은 있으나 주문 데이터가 없습니다.")
-        update_revenue_by_day(mugeung_sheet, today_revenue)
-        update_jaego_sheet(jaego_sheet, item_cell_map, item_quantity_map)
+        update_sheets(doc, mugeung_sheet, today_revenue, item_cell_map, item_quantity_map)
 
     except Exception as e:
         logging.error(f"구글 시트 연동 에러: {e}")
