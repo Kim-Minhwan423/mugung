@@ -329,20 +329,51 @@ def parse_expanded_order(driver, order_index):
     return results
 
 def scrape_orders_in_page(driver):
-    rows = driver.find_elements(By.CSS_SELECTOR, "ul.order-search-result-content.row > li")
+    rows = driver.find_elements(
+        By.CSS_SELECTOR,
+        "ul.order-search-result-content.row > li"
+    )
+
     all_items = []
+
     if not rows:
-        raise RuntimeError("주문 목록이 비어 있습니다. 실제 무주문 여부 확인 필요")
+        raise RuntimeError(
+            "주문 목록이 비어 있습니다. 실제 무주문 여부 확인 필요"
+        )
+
     logging.info(f"현재 페이지 주문 {len(rows)}건")
+
     for i in range(1, len(rows) + 1):
+
+        # 주문 취소 여부 확인
+        row = driver.find_element(
+            By.CSS_SELECTOR,
+            f"ul.order-search-result-content.row > li:nth-child({i})"
+        )
+
+        order_status = row.find_element(
+            By.CSS_SELECTOR,
+            "section.order-item div.order-price > span.d-block"
+        ).text.strip()
+
+        if order_status == "주문취소":
+            logging.info(f"{i}번째 주문 취소 건 - 집계 제외")
+            continue
+
+        # 정상 주문 상세 확인
         items = expand_and_parse_order(driver, i)
+
         time.sleep(1)
+
         if not items:
-            raise RuntimeError(f"{i}번째 주문 수집 실패: 시트 입력 중단")
+            raise RuntimeError(
+                f"{i}번째 주문 수집 실패: 시트 입력 중단"
+            )
+
         all_items.extend(items)
+
     return all_items
-
-
+    
 def scrape_all_pages_by_buttons(driver):
     all_data = []
     current_page = 1
