@@ -477,35 +477,28 @@ def update_jaego_sheet(jaego_sheet, item_cell_map, item_quantity_map):
 
 
 def update_revenue_by_day(mugeung_sheet, revenue):
-    date_in_e1 = mugeung_sheet.acell('E1').value
-    if not date_in_e1:
-        raise RuntimeError("[송도] E1에 날짜가 없습니다.")
+    # E1에서 일자 가져오기
+    day_str = str(int(mugeung_sheet.acell('E1').value))
 
-    expected = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).date()
-    try:
-        sheet_date = datetime.date.fromisoformat(date_in_e1.strip())
-    except ValueError as e:
-        raise RuntimeError(f"E1 날짜 형식 확인 필요: {date_in_e1}") from e
-    if sheet_date != expected:
-        raise RuntimeError(f"조회일과 E1 날짜 불일치: {expected} / {sheet_date}")
-    day_str = str(sheet_date.day)
-    try:
-        day_str = str(int(day_str))
-    except ValueError:
-        raise RuntimeError(f"[송도] E1({date_in_e1})에서 일자 추출 실패.")
-
+    # U열에서 해당 일자 찾기
     date_cells = mugeung_sheet.range('U3:U33')
-    found = False
-    for cell in date_cells:
-        if cell.value == day_str:
-            row_num = cell.row
-            mugeung_sheet.update_cell(row_num, 24, revenue)
-            logging.info(f"[송도] E1={date_in_e1} -> day={day_str}, X{row_num}={revenue}")
-            found = True
-            break
 
-    if not found:
-        raise RuntimeError(f"[송도] U열에서 일자 {day_str}를 찾지 못했습니다.")
+    for cell in date_cells:
+        if str(cell.value).strip() == day_str:
+            row_num = cell.row
+
+            # X열에 매출액 입력
+            mugeung_sheet.update_cell(row_num, 24, revenue)
+
+            logging.info(
+                f"[송도] X{row_num} 매출액 {revenue:,}원 입력 완료"
+            )
+
+            return
+
+    raise RuntimeError(
+        f"[송도] U열에서 일자 {day_str}를 찾지 못했습니다."
+    )
 
 ###############################################################################
 # 9. 메인 실행 흐름
