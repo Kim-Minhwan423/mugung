@@ -4,32 +4,33 @@ import re
 import time
 import datetime
 import logging
-import traceback
 import base64
 import json
-import random
+from seleniumbase import Driver
 
-# Selenium & Undetected Chromedriver
-import undetected_chromedriver as uc  # 🚨 중요: pip install undetected-chromedriver
+# Selenium
+from selenium import webdriver
+from selenium.common.exceptions import (
+    NoSuchElementException,
+    TimeoutException,
+    WebDriverException,
+    ElementClickInterceptedException
+)
 from selenium.webdriver.common.by import By
+
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.common.action_chains import ActionChains  # 🚨 마우스 이동용
-from selenium.common.exceptions import (
-    TimeoutException,
-    NoSuchElementException,
-    ElementClickInterceptedException,
-    WebDriverException
-)
+
 
 # Google Sheets
 import gspread
 from oauth2client.service_account import ServiceAccountCredentials
-from google.auth.exceptions import TransportError
 
 ###############################################################################
 # 1. 로깅 설정
 ###############################################################################
+
+
 def open_google_sheet_with_retry(client, sheet_name, retries=5):
     for attempt in range(1, retries + 1):
         try:
@@ -37,20 +38,21 @@ def open_google_sheet_with_retry(client, sheet_name, retries=5):
             return doc
         except Exception as e:
             print(f"[경고] 구글 시트 연결 실패 (시도 {attempt}/{retries}) → {e}")
-            time.sleep(random.uniform(1.2, 2.4))
+            time.sleep(3)
     raise RuntimeError(f"구글 시트 연결 실패: {sheet_name}")
 
 def setup_logging(log_filename='script.log'):
     logger = logging.getLogger()
-    logger.handlers.clear()
     logger.setLevel(logging.INFO)
-    
+
+    # 콘솔 로그
     stream_handler = logging.StreamHandler(sys.stdout)
     stream_handler.setLevel(logging.INFO)
     stream_formatter = logging.Formatter('%(message)s')
     stream_handler.setFormatter(stream_formatter)
     logger.addHandler(stream_handler)
 
+    # 파일 로그
     file_handler = logging.FileHandler(log_filename, encoding='utf-8')
     file_handler.setLevel(logging.INFO)
     file_formatter = logging.Formatter('%(message)s')
@@ -73,150 +75,90 @@ def get_environment_variables():
     return coupang_id, coupang_pw, service_account_json_b64
 
 ###############################################################################
-# 3. Undetected Chrome 드라이버 세팅 (완벽 우회)
+# 3. Chrome 드라이버 세팅
 ###############################################################################
 def get_chrome_driver():
-    options = uc.ChromeOptions()
+    driver = Driver(
+        browser="chrome",
+        uc=True,
+        #headless=True,
+        window_size="1280,960"
+    )
 
-    # 독립된 새 전용 프로필 사용
-    temp_profile = os.path.join(os.getcwd(), "chrome_profile")
-    options.add_argument(f"--user-data-dir={temp_profile}")
-
-    # 백그라운드(화면 없이) 실행이 필요한 환경인 경우 아래 주석(#)을 해제하세요.
-    # 일반 headless는 쿠팡이 바로 알아챕니다. 최신 --headless=new를 사용해야 안전합니다.
-    # options.add_argument("--headless=new") 
-
-    options.add_argument("--start-maximized")
-    options.add_argument("--no-sandbox")
-    options.add_argument("--disable-dev-shm-usage")
-    options.add_argument("--disable-gpu")
-    
-    # 한국어 브라우저 설정
-    options.add_argument("--lang=ko-KR")
-
-    try:
-        # 🚨 version_main을 제거하여 uc가 내 컴퓨터 크롬 버전을 자동으로 잡게 합니다.
-        driver = uc.Chrome(options=options)
-    except Exception as e:
-        logging.error(f"Undetected Chrome 초기화 실패: {e}")
-        logging.info("기본 크롬 드라이버로 전환을 시도합니다...")
-        
-        # 만약 uc가 환경 문제로 죽는다면 예비책으로 기본 selenium 드라이버 작동
-        from selenium import webdriver
-        from selenium.webdriver.chrome.service import Service
-        from webdriver_manager.chrome import ChromeDriverManager
-        
-        options.add_argument("--disable-blink-features=AutomationControlled")
-        service = Service(ChromeDriverManager().install())
-        driver = webdriver.Chrome(service=service, options=options)
-
-    logging.info("Chrome 실행 완료 (자동화 우회 활성화)")
+    logging.info("[INFO] SeleniumBase 초기화 완료")
     return driver
-###############################################################################
-# 4. 쿠팡이츠 로그인 & 팝업 닫기 (사람처럼 행동하기 적용)
-###############################################################################
-def human_type(element, text):
-    """사람이 키보드를 직접 타이핑하는 것처럼 글자별로 무작위 지연을 주는 함수"""
-    element.clear()
-    for char in text:
-        element.send_keys(char)
-        time.sleep(random.uniform(0.08, 0.22)) # 사람이 타이핑하는 평균 속도
 
-def human_click(driver, element):
-    """마우스를 진짜 버튼 위로 이동시킨 후 물리적으로 클릭하는 함수"""
-    try:
-        action = ActionChains(driver)
-        action.move_to_element(element).perform() # 마우스 커서 이동
-        time.sleep(random.uniform(0.3, 0.7))      # 이동 후 타겟 인지 대기 시간
-        element.click()
-    except:
-        driver.execute_script("arguments[0].click();", element) # 실패 시 예비책
-
+###############################################################################
+# 4. 쿠팡이츠 로그인 & 팝업 닫기
+###############################################################################
 def login_coupang_eats(driver, user_id, password):
     driver.get("https://store.coupangeats.com/merchant/login")
     logging.info("쿠팡이츠 상점 로그인 페이지 접속 완료")
-    time.sleep(random.uniform(2.1, 3.8)) # 로딩 후 자연스러운 대기
+    time.sleep(3)
 
-    # 아이디 입력 (사람처럼)
+    # 아이디 입력
     username_input = WebDriverWait(driver, 10).until(
         EC.element_to_be_clickable((By.CSS_SELECTOR, "#loginId"))
     )
-    human_type(username_input, user_id)
-    logging.info("아이디 입력 완료")
-    time.sleep(random.uniform(0.8, 1.6))
+    username_input.clear()
+    username_input.send_keys(user_id)
+    logging.info("아이디 입력")
+    time.sleep(1)
 
-    # 비밀번호 입력 (사람처럼)
+    # 비밀번호 입력
     password_input = driver.find_element(By.CSS_SELECTOR, "#password")
-    human_type(password_input, password)
-    logging.info("비밀번호 입력 완료")
-    time.sleep(random.uniform(1.1, 2.3))
+    password_input.clear()
+    password_input.send_keys(password)
+    logging.info("비밀번호 입력")
+    time.sleep(1)
 
-    max_login_attempts = 3
-    for attempt in range(1, max_login_attempts + 1):
+    # 로그인 성공할 때까지 버튼 계속 누르기
+    for attempt in range(1, 4):
         try:
             login_button = WebDriverWait(driver, 10).until(
                 EC.element_to_be_clickable((By.CSS_SELECTOR,
                     "#merchant-login > div > div.center-form > div > div > div > form > button"))
             )
-            
-            # 물리적 마우스 이동 및 클릭 시뮬레이션
-            human_click(driver, login_button)
-            logging.info(f"로그인 버튼 클릭 (시도 {attempt}/{max_login_attempts})")
-            time.sleep(2.5)
+            login_button.click()
+            logging.info("로그인 버튼 클릭")
 
-            # 🚨 [추가 수정] 비밀번호 밑에 빨간색 에러 문구가 떴는지 실시간으로 검사
-            try:
-                error_elements = driver.find_elements(By.CSS_SELECTOR, "form p, .error-message, .error-txt, [class*='error']")
-                for err_el in error_elements:
-                    if err_el.is_displayed() and err_el.text.strip():
-                        err_text = err_el.text.strip()
-                        logging.error(f"❌ [쿠팡이츠 로그인 거부]: {err_text}")
-                        raise RuntimeError(f"쿠팡 사이트 로그인 에러 발생: {err_text}")
-            except RuntimeError:
-                raise # 에러 발생 시 즉시 프로세스 탈출
-            except:
-                pass # 에러가 보이지 않는다면 패스
-
-            # URL이 변경될 때까지 대기
-            WebDriverWait(driver, 8).until(
-                lambda d: "management" in d.current_url and "login" not in d.current_url
+            # ✅ URL이 변경될 때까지 대기
+            WebDriverWait(driver, 15).until(
+                lambda d: "management" in d.current_url
             )
-            
-            logging.info(f"현재 URL: {driver.current_url}")
-            logging.info("로그인 성공 확인, 매출관리 이동중...")
-            time.sleep(random.uniform(2, 3))
-
-            driver.get("https://store.coupangeats.com/merchant/management")
-            logging.info("매출관리 메인 강제 이동 완료")
-            time.sleep(random.uniform(1.5, 2.5))
+            logging.info("로그인 성공! URL 변경 감지됨 → " + driver.current_url)
             return
 
         except TimeoutException:
-            logging.warning(f"로그인 후 주소 전환 대기 시간 초과 (시도 {attempt} 실패)")
-            if attempt == max_login_attempts:
-                raise RuntimeError("쿠팡이츠 로그인 연속 실패: 계정 권한 문제 또는 정지 상태 가능성")
-            time.sleep(random.uniform(3.0, 5.0))
+            logging.warning(f"로그인 확인 실패 ({attempt}/3)")
+            if "management" in driver.current_url:
+                return
+            time.sleep(1)
+    raise RuntimeError("쿠팡이츠 로그인 실패")
 
 def close_coupang_popup(driver):
+
     popup_selectors = [
-        "#merchant-onboarding-body > div.dialog-modal-wrapper.ezi9xs118.css-1g106yu.e1gf2dph0 > div > div > div > div.css-rucxuz.ezi9xs112 > div",
-        "#merchant-onboarding-body > div.dialog-modal-wrapper.e462wnt15.css-1252kk2.e1gf2dph0 > div > div > div > div > div.css-2bi7a5.e462wnt4 > div",
-        "#merchant-onboarding-body > div.dialog-modal-wrapper.css-g20w7n.e1gf2dph0 > div > div > div > button"
+        "#merchant-onboarding-body > div.dialog-modal-wrapper.ewcwfst11.css-1fltowx.e1gf2dph0 > div > div > div > div.css-1qxt55j.ewcwfst2 > button.css-ralha4.ewcwfst1",
+        "#merchant-onboarding-body > div.dialog-modal-wrapper.css-g20w7n.e1gf2dph0 > div > div > div > button",
     ]
 
     for idx, selector in enumerate(popup_selectors, start=1):
         try:
             logging.info(f"[팝업{idx}] 클릭 시도")
-            element = WebDriverWait(driver, 5).until(
+
+            element = WebDriverWait(driver, 2).until(
                 EC.element_to_be_clickable((By.CSS_SELECTOR, selector))
             )
+
             driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", element)
-            time.sleep(random.uniform(1.2, 2.4))
-            
-            # 팝업도 물리적 클릭 시도
-            human_click(driver, element)
+            time.sleep(0.5)
+
+            driver.execute_script("arguments[0].click();", element)
+
             logging.info(f"[팝업{idx}] 클릭 성공")
-            time.sleep(random.uniform(1.2, 2.4))
+            time.sleep(1)  # ✅ 1초 대기
+
         except TimeoutException:
             logging.info(f"[팝업{idx}] 없음 또는 클릭 불가 → 스킵")
         except Exception as e:
@@ -229,11 +171,11 @@ def close_coupang_popup(driver):
                 (By.CSS_SELECTOR, "#merchant-management > div > nav > div.css-hd12du.esf794x2 > ul > li:nth-child(5) > a")
             )
         )
-        human_click(driver, order_management_button)
+        order_management_button.click()
         logging.info("매출관리 버튼 클릭")
-        time.sleep(random.uniform(1.5, 2.8))
+        time.sleep(3)
     except TimeoutException:
-        logging.info("매출관리가 나타나지 않아 스킵")
+        raise RuntimeError("매출관리가 나타나지 않아 스킵")
 
     # 펼쳐보기 버튼
     try:
@@ -242,16 +184,17 @@ def close_coupang_popup(driver):
                 (By.CSS_SELECTOR, "#merchant-management > div > div > div.management-scroll > div.management-page.p-2.p-md-4.p-lg-5.d-flex.flex-column > div > div > div > div > div.mt-4.sales-search-row > div.sales-search-filters-date-picker.css-18vw3vd.e4pgcj010 > div > div > svg")
             )
         )
-        human_click(driver, float_dropdown_button)
+        float_dropdown_button.click()
         logging.info("펼쳐보기 버튼 클릭")
-        time.sleep(random.uniform(1.2, 2.4))
+        time.sleep(2)
     except TimeoutException:
-        logging.info("펼처보기가 나타나지 않아 스킵")
-
+        raise RuntimeError("펼처보기가 나타나지 않아 스킵")
+        
 ###############################################################################
 # 5. '오늘' 버튼 + '조회' 버튼
 ###############################################################################
 def click_today_and_search(driver):
+    # 오늘 버튼
     try:
         today_button = WebDriverWait(driver, 10).until(
             EC.element_to_be_clickable((
@@ -262,12 +205,13 @@ def click_today_and_search(driver):
                 "div > div.css-mc9tgf.e4pgcj05 > div.css-h5a8xm.e4pgcj04 > span:nth-child(1) > label > svg"
             ))
         )
-        human_click(driver, today_button)
+        today_button.click()
         logging.info("오늘 버튼 클릭")
-        time.sleep(random.uniform(1.2, 2.4))
+        time.sleep(2)
     except TimeoutException:
-        logging.warning("오늘 버튼을 찾지 못했습니다.")
+        raise RuntimeError("오늘 버튼을 찾지 못했습니다.")
 
+    # 조회 버튼
     try:
         search_button = WebDriverWait(driver, 10).until(
             EC.element_to_be_clickable((
@@ -277,11 +221,11 @@ def click_today_and_search(driver):
                 "div.mt-4.sales-search-row > div.sales-search-filters-date-picker.css-18vw3vd.e4pgcj010 > button"
             ))
         )
-        human_click(driver, search_button)
+        search_button.click()
         logging.info("조회 버튼 클릭")
-        time.sleep(random.uniform(1.5, 2.8))
+        time.sleep(3)
     except TimeoutException:
-        logging.warning("조회 버튼을 찾지 못했습니다.")
+        raise RuntimeError("조회 버튼을 찾지 못했습니다.")
 
 ###############################################################################
 # 6. 매출액 추출
@@ -298,8 +242,7 @@ def get_today_revenue(driver):
             EC.presence_of_element_located((By.CSS_SELECTOR, revenue_selector))
         )
     except TimeoutException:
-        logging.warning("매출액 요소를 찾지 못했습니다.")
-        return 0
+        raise RuntimeError("매출액 요소를 찾지 못했습니다.")
 
     revenue_text = revenue_element.text
     logging.info(f"조회된 매출액 텍스트: {revenue_text}")
@@ -310,11 +253,10 @@ def get_today_revenue(driver):
         logging.info(f"매출액(정수) = {revenue_int}")
         return revenue_int
     except ValueError:
-        logging.warning(f"매출액 변환 실패, 문자열 그대로 반환: {revenue_text}")
-        return 0
+        raise ValueError(f"매출액 변환 실패: {revenue_text}")
 
 ###############################################################################
-# 7. 주문 목록 스크래핑
+# 7. 주문 목록 스크래핑 (페이지 버튼 이동, 무한)
 ###############################################################################
 def expand_and_parse_order(driver, order_index):
     expand_selector = (
@@ -327,40 +269,50 @@ def expand_and_parse_order(driver, order_index):
 
     expand_btn = None
     try:
+        # 버튼 대기를 10초로
         expand_btn = WebDriverWait(driver, 10).until(
             EC.element_to_be_clickable((By.CSS_SELECTOR, expand_selector))
         )
-        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", expand_btn)
-        time.sleep(random.uniform(1.0, 2.0))
 
-        human_click(driver, expand_btn)
+        # 스크롤
+        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", expand_btn)
+        time.sleep(1)
+
+        # 클릭
+        expand_btn.click()
         logging.info(f"{order_index}번째 주문 펼치기 버튼 클릭 성공")
 
     except TimeoutException:
         logging.warning(f"{order_index}번째 주문 펼치기 버튼을 찾지 못했습니다.")
         return []
-    except ElementClickInterceptedException:
+    except ElementClickInterceptedException as e:
+        logging.info(f"{order_index}번째 주문 일반 클릭 실패: {e}")
+        logging.info("-> JS 클릭 재시도")
         if expand_btn:
             try:
-                time.sleep(random.uniform(0.5, 1.5))
+                time.sleep(1)
                 driver.execute_script("arguments[0].click();", expand_btn)
-            except WebDriverException:
+                time.sleep(2)
+            except WebDriverException as e2:
+                logging.warning(f"{order_index}번째 주문 JS 클릭도 실패: {e2}")
                 return []
-        return []
-    except WebDriverException:
+        else:
+            logging.warning("expand_btn이 None이라 JS 클릭 불가능 -> 스킵")
+            return []
+    except WebDriverException as e:
+        logging.warning(f"{order_index}번째 주문 펼치기 클릭 오류: {e}")
         return []
 
-    time.sleep(random.uniform(1.2, 2.4))  
-    return parse_expanded_order(driver)
+    time.sleep(2)  # 펼치기 후 로딩
+    return parse_expanded_order(driver, order_index)
 
-def parse_expanded_order(driver):
+def parse_expanded_order(driver, order_index):
     try:
-        expanded_section = driver.find_element(
-            By.CSS_SELECTOR, "li.col-12.expanded section.order-details.initial-order-detail"
-        )
-    except NoSuchElementException:
-        logging.warning("펼쳐진 주문 섹션을 찾지 못했습니다.")
-        return []
+        expanded_section = WebDriverWait(driver, 10).until(EC.visibility_of_element_located((
+            By.CSS_SELECTOR, f"ul.order-search-result-content.row > li:nth-child({order_index}).expanded section.order-details.initial-order-detail"
+        )))
+    except (NoSuchElementException, TimeoutException):
+        raise RuntimeError(f"{order_index}번째 주문 상세 확인 실패")
 
     item_elements = expanded_section.find_elements(
         By.CSS_SELECTOR, "div.order-detail-list > div > div.col-12.col-md-9 > ul > li"
@@ -375,28 +327,42 @@ def parse_expanded_order(driver):
             raw_name = name_el.text.strip()
             lines = raw_name.split('\n')
             item_name = lines[0]
+
             item_qty = qty_el.text.strip()
 
+            # 원래 이름도 매핑용으로 기록
             results.append((item_name, item_qty))
             logging.info(f"  - ({idx}) 품목명='{item_name}', 판매량='{item_qty}'")
+
         except Exception as e:
-            logging.warning(f"  - ({idx})번 아이템 파싱 실패: {e}")
+            raise RuntimeError(f"{order_index}번째 주문의 {idx}번 품목 파싱 실패") from e
 
     return results
 
+
+
 def scrape_orders_in_page(driver):
+    rows = driver.find_elements(By.CSS_SELECTOR, "ul.order-search-result-content.row > li")
     all_items = []
-    for i in range(1, 11):  
+    if not rows:
+        raise RuntimeError("주문 목록이 비어 있습니다. 실제 무주문 여부 확인 필요")
+    logging.info(f"현재 페이지 주문 {len(rows)}건")
+    for i in range(1, len(rows) + 1):
         items = expand_and_parse_order(driver, i)
-        if items:
-            all_items.extend(items)
+        if not items:
+            raise RuntimeError(f"{i}번째 주문 수집 실패: 시트 입력 중단")
+        all_items.extend(items)
     return all_items
+
+
 
 def scrape_all_pages_by_buttons(driver):
     all_data = []
     current_page = 1
 
     while True:
+        if current_page > 100:
+            raise RuntimeError("페이지 수집 상한 초과")
         logging.info(f"\n=== [PAGE {current_page}] ===")
         items_in_this_page = scrape_orders_in_page(driver)
         all_data.extend(items_in_this_page)
@@ -408,38 +374,37 @@ def scrape_all_pages_by_buttons(driver):
             break
 
         current_page = next_page
-        time.sleep(random.uniform(1.5, 3.0))
+        time.sleep(1)
 
     return all_data
 
 def go_to_page_button(driver, page_number):
-    if page_number == 1:
-        return True
+    selector = "ul.order-search-result-content.row"
+    old = driver.find_element(By.CSS_SELECTOR, selector)
+    old_text = old.text
+    pagination = driver.find_elements(By.CSS_SELECTOR,
+        "#merchant-management div.management-page div:nth-child(5) > div > div > div > div > ul > li > button")
+    if not pagination:
+        raise RuntimeError("페이지 버튼 영역 확인 실패")
+    target = next((b for b in pagination if b.text.strip() == str(page_number)), None)
+    if target is None:
+        # 숫자 버튼이 더 이상 없더라도 다음 묶음 존재 여부는 확인해야 함
+        if any(b.text.strip().isdigit() and int(b.text.strip()) > page_number for b in pagination):
+            raise RuntimeError("페이지 번호 누락")
+        next_buttons = [b for b in pagination if (b.get_attribute("aria-label") or "").lower() in ("next", "next page", "다음", "다음 페이지")]
+        if any(b.is_enabled() and b.get_attribute("aria-disabled") != "true" for b in next_buttons):
+            target = next(b for b in next_buttons if b.is_enabled() and b.get_attribute("aria-disabled") != "true")
+        else:
+            # 확인되지 않은 페이지 끝은 안전하게 중단
+            if not next_buttons:
+                raise RuntimeError("마지막 페이지 여부를 확인할 수 없습니다. 페이지 버튼 HTML 확인 필요")
+            return False
+    target.click()
+    WebDriverWait(driver, 15).until(lambda d: d.find_element(By.CSS_SELECTOR, selector).text != old_text)
+    logging.info(f"{page_number}페이지 변경 확인")
+    return True
 
-    nth = page_number + 2  
-    selector = (
-        "#merchant-management > div > div > div.management-scroll > "
-        "div.management-page.p-2.p-md-4.p-lg-5.d-flex.flex-column > "
-        "div > div > div > div > div:nth-child(5) > div > div > div > div > ul > "
-        f"li:nth-child({nth}) > button"
-    )
 
-    try:
-        page_btn = WebDriverWait(driver, 10).until(
-            EC.element_to_be_clickable((By.CSS_SELECTOR, selector))
-        )
-        human_click(driver, page_btn)
-        logging.info(f"{page_number}페이지 버튼 클릭 성공")
-        time.sleep(random.uniform(1.5, 2.8)) 
-
-        WebDriverWait(driver, 10).until(
-            EC.presence_of_element_located((By.CSS_SELECTOR, "ul.order-search-result-content.row"))
-        )
-        logging.info(f"{page_number}페이지 로딩 완료")
-        return True
-    except TimeoutException:
-        logging.info(f"{page_number}페이지 버튼 클릭 실패 또는 존재하지 않음")
-        return False
 
 ###############################################################################
 # 8. 구글 시트
@@ -459,46 +424,39 @@ def get_gspread_client_from_b64(service_account_json_b64):
     return client
 
 def update_jaego_sheet(jaego_sheet, item_cell_map, item_quantity_map):
-    ranges_to_clear = ["G38:G45", "R38:R45", "AI38:AI45", "AT38:AT45", "BE38:BE45"]
-    try:
-        jaego_sheet.batch_clear(ranges_to_clear)
-        logging.info(f"[재고] 범위 초기화: {ranges_to_clear}")
-    except Exception as e:
-        logging.warning(f"[재고] 범위 초기화 실패: {e}")
-
-    batch_updates = []
-    for item_name, qty in item_quantity_map.items():
-        if item_name not in item_cell_map:
-            logging.info(f"[재고] 매핑 없는 아이템 '{item_name}' -> 스킵")
+    ranges = ["G38:G45", "R38:R45", "AH38:AH45", "AS38:AS45", "BD38:BD45"]
+    totals = {}
+    for name, qty in item_quantity_map.items():
+        if name not in item_cell_map:
+            logging.warning(f"[재고] 미매핑 메뉴: {name} / {qty}")
             continue
-        cell_addr = item_cell_map[item_name]
-        batch_updates.append({
-            'range': cell_addr,
-            'values': [[qty]]
-        })
+        cell = item_cell_map[name]
+        totals[cell] = totals.get(cell, 0) + qty
+    updates = []
+    for area in ranges:
+        col = re.match(r"[A-Z]+", area).group()
+        updates.append({"range": area, "values": [[totals.get(f"{col}{row}") or ""] for row in range(38, 46)]})
+    jaego_sheet.batch_update(updates, value_input_option="RAW")
+    logging.info(f"[재고] {len(totals)}개 셀 입력 완료 (0은 공란)")
 
-    if not batch_updates:
-        logging.info("[재고] 업데이트할 아이템이 없습니다.")
-        return
-
-    try:
-        jaego_sheet.batch_update(batch_updates)
-        logging.info(f"[재고] 총 {len(batch_updates)}개 셀에 수량 배치 업데이트 완료")
-    except Exception as e:
-        logging.error(f"[재고] 배치 업데이트 중 오류: {e}")
 
 def update_revenue_by_day(mugeung_sheet, revenue):
     date_in_e1 = mugeung_sheet.acell('E1').value
     if not date_in_e1:
-        logging.warning("[청라] E1에 날짜가 없습니다.")
-        return
+        raise RuntimeError("[청라] E1에 날짜가 없습니다.")
 
-    day_str = date_in_e1.split("-")[-1]
+    expected = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).date()
+    try:
+        sheet_date = datetime.date.fromisoformat(date_in_e1.strip())
+    except ValueError as e:
+        raise RuntimeError(f"E1 날짜 형식 확인 필요: {date_in_e1}") from e
+    if sheet_date != expected:
+        raise RuntimeError(f"조회일과 E1 날짜 불일치: {expected} / {sheet_date}")
+    day_str = str(sheet_date.day)
     try:
         day_str = str(int(day_str))
     except ValueError:
-        logging.warning(f"[청라] E1({date_in_e1})에서 일자 추출 실패.")
-        return
+        raise RuntimeError(f"[청라] E1({date_in_e1})에서 일자 추출 실패.")
 
     date_cells = mugeung_sheet.range('U3:U33')
     found = False
@@ -511,7 +469,7 @@ def update_revenue_by_day(mugeung_sheet, revenue):
             break
 
     if not found:
-        logging.warning(f"[청라] U열에서 일자 {day_str}를 찾지 못했습니다.")
+        raise RuntimeError(f"[청라] U열에서 일자 {day_str}를 찾지 못했습니다.")
 
 ###############################################################################
 # 9. 메인 실행 흐름
@@ -521,6 +479,7 @@ def main():
 
     coupang_id, coupang_pw, service_account_json_b64 = get_environment_variables()
     driver = get_chrome_driver()
+
     all_order_items = []
     today_revenue = 0
 
@@ -542,47 +501,79 @@ def main():
 
     except Exception as e:
         logging.error(f"에러 발생: {e}")
-        traceback.print_exc()
+        logging.exception("실행 실패")
+        raise
 
     finally:
-        if 'driver' in locals():
-            driver.quit()
-            logging.info("WebDriver 종료")
+        driver.quit()
+        logging.info("WebDriver 종료")
 
-    # 5) 구글 시트 연동
+    # 5) 구글 시트
     try:
         client = get_gspread_client_from_b64(service_account_json_b64)
         doc = open_google_sheet_with_retry(client, "청라 일일/월말 정산서")
         mugeung_sheet = doc.worksheet("청라")
         jaego_sheet = doc.worksheet("재고")
 
-        update_revenue_by_day(mugeung_sheet, today_revenue)
+        # 매출액
+        # 수량 검증 이후 매출 입력
 
+        # 재고
         item_cell_map = {
-            '백골뱅이숙회': 'G45', '얼큰소국밥': 'R38', '낙지비빔밥': 'AI38', '낙지볶음': 'AI40',
-            '낙지파전': 'AI39', '우삼겹김치전': 'R39', '두부김치제육': 'R40', '육회비빔밥': 'G42',
-            '숙주갈비탕': 'G38', '갈비찜덮밥': 'G39', '육전': 'R44', '육회': 'G43', '육사시미': 'G44',
-            '갈비수육': 'G40', '소갈비찜': 'G41', '코카콜라 355ml': 'AI42', '스프라이트 355ml': 'AI43',
-            '토닉워터 300ml': 'AI44', '제로콜라 355ml': 'AI41', '만월 360ml': 'AT39',
-            '문배술25 375ml': 'AT40', '배도가 로아 화이트 350ml': 'AT43', '황금보리 375ml': 'AT38',
-            '사곡양조 왕율주 360ml': 'AT41', '왕주 375ml': 'AT42', '청하 300ml': 'BE38',
-            '참이슬 후레쉬 360ml': 'BE39', '처음처럼 360ml': 'BE40', '새로 360ml': 'BE42',
-            '진로이즈백 360ml': 'BE41', '카스 500ml': 'BE43', '테라 500ml': 'BE44',
-            '캘리 500ml': 'BE45', '소성주 750ml': 'AT45'
+            '백골뱅이숙회': 'G45',
+            '얼큰소국밥': 'R38',
+            '낙지비빔밥': 'AH38',
+            '낙지볶음': 'AH40',
+            '낙지파전': 'AH39',
+            '우삼겹김치전': 'R39',
+            '두부김치제육': 'R40',
+            '육회비빔밥': 'G42',
+            '숙주갈비탕': 'G38',
+            '갈비찜덮밥': 'G39',
+            '육전': 'R44',
+            '육회': 'G43',
+            '육사시미': 'G44',
+            '갈비수육': 'G40',
+            '소갈비찜': 'G41',
+            '코카콜라 355ml': 'AH42',
+            '스프라이트 355ml': 'AH43',
+            '토닉워터 300ml': 'AH44',
+            '제로콜라 355ml': 'AH41',
+            '만월 360ml': 'AS39',
+            '문배술25 375ml': 'AS40',
+            '배도가 로아 화이트 350ml': 'AS43',
+            '황금보리 375ml': 'AS38',
+            '사곡양조 왕율주 360ml': 'AS41',
+            '왕주 375ml': 'AS42',
+            '청하 300ml': 'BD38',
+            '참이슬 후레쉬 360ml': 'BD39',
+            '처음처럼 360ml': 'BD40',
+            '새로 360ml': 'BD42',
+            '진로이즈백 360ml': 'BD41',
+            '카스 500ml': 'BD43',
+            '테라 500ml': 'BD44',
+            '캘리 500ml': 'BD45',
+            '소성주 750ml': 'AS45'
         }
 
         item_quantity_map = {}
         for (item_name, qty_text) in all_order_items:
             m = re.search(r"(\d+)", qty_text)
-            qty_num = int(m.group(1)) if m else 1
+            if not m:
+                raise ValueError(f"수량 확인 실패: {item_name} / {qty_text}")
+            qty_num = int(m.group(1))
             name_for_map = item_name.strip()
             item_quantity_map[name_for_map] = item_quantity_map.get(name_for_map, 0) + qty_num
 
+        if today_revenue > 0 and not item_quantity_map:
+            raise RuntimeError("매출은 있으나 주문 데이터가 없습니다.")
+        update_revenue_by_day(mugeung_sheet, today_revenue)
         update_jaego_sheet(jaego_sheet, item_cell_map, item_quantity_map)
 
     except Exception as e:
         logging.error(f"구글 시트 연동 에러: {e}")
-        traceback.print_exc()
+        logging.exception("실행 실패")
+        raise
 
 if __name__ == "__main__":
     main()
