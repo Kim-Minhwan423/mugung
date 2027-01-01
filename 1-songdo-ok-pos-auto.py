@@ -249,33 +249,33 @@ def login(driver, user, password):
     LOG.info("OKPOS 메인 화면 확인")
     
 def close_popups(driver, max_count=3):
+    driver.switch_to.default_content()
     for n in range(1, max_count + 1):
         try:
             btn = WebDriverWait(
-                driver, 5,
+                driver, 15 if n == 1 else 5,  # 첫 팝업은 더 오래 대기
                 ignored_exceptions=(StaleElementReferenceException,),
             ).until(EC.element_to_be_clickable((By.CSS_SELECTOR, POPUP)))
             driver.execute_script("arguments[0].click();", btn)
         except (TimeoutException, StaleElementReferenceException):
-            break  # 더 닫을 팝업이 없거나 화면이 바뀜
+            LOG.info("닫을 팝업 없음 (%d번째)", n)
+            break
         LOG.info("공지 팝업 닫기 %d회", n)
-        time.sleep(1)  # 다음 팝업이 뜰 시간
+        time.sleep(1)
 
     wait(driver, lambda d: not any(
         el.is_displayed() for el in
         d.find_elements(By.CSS_SELECTOR, "[id^='divPopupBackground']")
     ), "공지 팝업 닫기")
 
-def open_reports(driver):
-    driver.switch_to.default_content()
 
-    clicked = set()
+def open_reports(driver):
+    close_popups(driver)  # 팝업을 먼저 닫고 메뉴 열기
     wait(driver, EC.element_to_be_clickable((By.CSS_SELECTOR, TOP)), "즐겨찾기").click()
     wait(driver, EC.frame_to_be_available_and_switch_to_it("MyMenuFrm"), "즐겨찾기 프레임")
     menu = wait(driver, EC.presence_of_element_located((By.ID, "sd3")), "일별종합 메뉴")
     driver.execute_script("arguments[0].click();", menu)
     driver.switch_to.default_content()
-
 
 def switch_report(driver, tab):
     driver.switch_to.default_content()
