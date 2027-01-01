@@ -248,27 +248,36 @@ def login(driver, user, password):
     wait(driver, login_ready, "로그인 후 상단 메뉴와 프레임", 30)
     LOG.info("OKPOS 메인 화면 확인")
     
-def close_popups(driver, max_count=3):
+def close_popups(driver):
     driver.switch_to.default_content()
-    for n in range(1, max_count + 1):
-        try:
-            btn = WebDriverWait(
-                driver, 15 if n == 1 else 5,  # 첫 팝업은 더 오래 대기
-                ignored_exceptions=(StaleElementReferenceException,),
-            ).until(EC.element_to_be_clickable((By.CSS_SELECTOR, POPUP)))
-            driver.execute_script("arguments[0].click();", btn)
-        except (TimeoutException, StaleElementReferenceException):
-            LOG.info("닫을 팝업 없음 (%d번째)", n)
+    selector = "body > div > div:nth-child(2) > button:nth-child(1)"
+
+    def popup_open(d):
+        return any(el.is_displayed() for el in
+                   d.find_elements(By.CSS_SELECTOR, "[id^='divPopupBackground']"))
+
+    time.sleep(3)  # 팝업이 뜰 시간
+    for n in range(1, 11):
+        if not popup_open(driver):
+            LOG.info("팝업 닫기 완료")
+            return
+        buttons = [b for b in driver.find_elements(By.CSS_SELECTOR, selector)
+                   if b.is_displayed()]
+        if not buttons:
             break
+        driver.execute_script("arguments[0].click();", buttons[-1])
         LOG.info("공지 팝업 닫기 %d회", n)
         time.sleep(1)
 
-    wait(driver, lambda d: not any(
-        el.is_displayed() for el in
-        d.find_elements(By.CSS_SELECTOR, "[id^='divPopupBackground']")
-    ), "공지 팝업 닫기")
+    if not popup_open(driver):
+        LOG.info("팝업 닫기 완료")
+        return
 
-
+    # 실패 원인 확인용: 화면에 보이는 버튼류 출력
+    for el in driver.find_elements(By.CSS_SELECTOR, "button, input[type='button'], img, a"):
+        if el.is_displayed():
+            LOG.info("후보: %s", el.get_attribute("outerHTML")[:200])
+    raise RuntimeError("공지 팝업을 닫지 못했습니다.")
 def open_reports(driver):
     close_popups(driver)  # 팝업을 먼저 닫고 메뉴 열기
     wait(driver, EC.element_to_be_clickable((By.CSS_SELECTOR, TOP)), "즐겨찾기").click()
