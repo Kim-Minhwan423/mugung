@@ -6,6 +6,7 @@ import datetime
 import logging
 import base64
 import json
+from seleniumbase import Driver
 
 # Selenium
 from selenium import webdriver
@@ -76,17 +77,16 @@ def get_environment_variables():
 ###############################################################################
 # 3. Chrome 드라이버 세팅
 ###############################################################################
-def get_chrome_driver(use_profile=False):
-    options = webdriver.ChromeOptions()
-    options.add_argument("--window-size=1280,960")
-    if use_profile:
-        options.add_argument(r"--user-data-dir=C:\Users\day9b\AppData\Local\Google\Chrome\User Data")
-        options.add_argument("--profile-directory=Default")
-    driver = webdriver.Chrome(options=options)
-    driver.set_page_load_timeout(60)
-    logging.info("ChromeDriver 초기화 완료")
-    return driver
+def get_chrome_driver():
+    driver = Driver(
+        browser="chrome",
+        uc=True,
+        headless=True,
+        window_size="1280,960"
+    )
 
+    logging.info("[INFO] SeleniumBase 초기화 완료")
+    return driver
 
 ###############################################################################
 # 4. 쿠팡이츠 로그인 & 팝업 닫기
